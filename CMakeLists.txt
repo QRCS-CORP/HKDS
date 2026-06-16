@@ -8,9 +8,9 @@ set(HKDS_VERSION_MINOR 0)
 set(HKDS_VERSION_PATCH 0)
 set(HKDS_VERSION "${HKDS_VERSION_MAJOR}.${HKDS_VERSION_MINOR}.${HKDS_VERSION_PATCH}")
 
-# Set default to Release if not specified
-if(NOT CMAKE_BUILD_TYPE)
-  set(CMAKE_BUILD_TYPE Release)
+# Set default to Release for single-config generators if not specified
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
 # Compiler features
