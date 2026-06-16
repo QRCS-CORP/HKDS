@@ -242,8 +242,6 @@ HKDS/
 | [Summary](https://qrcs-corp.github.io/HKDS/pdf/hkds_summary.pdf) | High-level protocol overview |
 | [Protocol Specification](https://qrcs-corp.github.io/HKDS/pdf/hkds_specification.pdf) | Formal protocol description and message formats |
 | [Formal Analysis](https://qrcs-corp.github.io/HKDS/pdf/hkds_formal.pdf) | Cryptographic security proofs and formal model |
-| [Implementation Analysis](https://qrcs-corp.github.io/HKDS/pdf/hkds_analysis.pdf) | Implementation notes and design rationale |
-| [Integration Guide](https://qrcs-corp.github.io/HKDS/pdf/hkds_integration.pdf) | Developer integration reference |
 
 ---
 
