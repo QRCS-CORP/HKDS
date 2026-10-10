@@ -13,6 +13,15 @@
 [![Release](https://img.shields.io/github/v/release/QRCS-CORP/HKDS)](https://github.com/QRCS-CORP/HKDS/releases/tag/2025-05-27)
 [![Last Commit](https://img.shields.io/github/last-commit/QRCS-CORP/HKDS.svg)](https://github.com/QRCS-CORP/HKDS/releases)
 
+> [!IMPORTANT]
+> **Protocol Demonstration — HKDS Enterprise Available**
+>
+> This repository contains the HKDS protocol library and test suite for **key derivation, token exchange, and protocol evaluation only**.
+>
+> The commercial **HKDS Enterprise** adds managed terminal provisioning, protected root-key storage, domain and key-generation management, persistent replay protection, device lifecycle controls, graphical administration, integrity-checked audit, high-availability coordination, payment-processor and ISO 8583 integration, and staged DUKPT migration tooling.
+>
+> **[Explore HKDS Enterprise and request an evaluation](https://qrcscorp.ca/technology/hkds.html).**
+
 **A stateless hierarchical key derivation and token exchange protocol for high-security point-of-sale and transactional systems, built on NIST-standardised post-quantum primitives (SHA-3/SHAKE/KMAC).**
 
 ---
