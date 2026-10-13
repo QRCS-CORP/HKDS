@@ -120,6 +120,28 @@ HKDS_EXPORT_API void hkds_factory_serialize_server_token(uint8_t* output, const 
 HKDS_EXPORT_API void hkds_factory_serialize_administrative_message(uint8_t* output, const hkds_administrative_message* header);
 
 /**
+ * \brief Encode an administrative message type to the normative two-byte wire representation.
+ *
+ * \details
+ * The administrative message code is encoded as an unsigned 16-bit big-endian value.
+ *
+ * \param output [out] The two-byte encoded administrative message.
+ * \param message [in] The administrative message type.
+ */
+HKDS_EXPORT_API void hkds_factory_encode_administrative_message(uint8_t output[HKDS_ADMIN_SIZE], hkds_message_type message);
+
+/**
+ * \brief Decode an administrative message type from the normative two-byte wire representation.
+ *
+ * \details
+ * The administrative message code is interpreted as an unsigned 16-bit big-endian value.
+ *
+ * \param input [in] The two-byte encoded administrative message.
+ * \return The decoded administrative message type.
+ */
+HKDS_EXPORT_API hkds_message_type hkds_factory_decode_administrative_message(const uint8_t input[HKDS_ADMIN_SIZE]);
+
+/**
  * \brief Serialize an error message to a byte array.
  *
  * \param output [out] The serialized error message header.
@@ -228,6 +250,14 @@ HKDS_EXPORT_API hkds_server_token_response hkds_factory_create_server_token_repo
  * \return An administrative message structure.
  */
 HKDS_EXPORT_API hkds_administrative_message hkds_factory_create_administrative_message(const uint8_t* message);
+
+/**
+ * \brief Build an administrative message from a logical administrative message type.
+ *
+ * \param message [in] The administrative message type.
+ * \return An administrative message structure containing the normative big-endian encoding.
+ */
+HKDS_EXPORT_API hkds_administrative_message hkds_factory_create_administrative_message_type(hkds_message_type message);
 
 /**
  * \brief Build an error message from components.

@@ -1,5 +1,6 @@
 #include "keccak.h"
 #include "utils.h"
+#include <string.h>
 
 #define KPA_LEAF_HASH128 16
 #define KPA_LEAF_HASH256 32
@@ -23,6 +24,19 @@ static const uint64_t KECCAK_ROUND_CONSTANTS[HKDS_KECCAK_PERMUTATION_MAX_ROUNDS]
 };
 
 /* Common */
+
+#if defined(HKDS_SYSTEM_HAS_AVX2) || defined(HKDS_SYSTEM_HAS_AVX512)
+
+static inline uint64_t keccak_load64(const uint8_t* input)
+{
+	uint64_t value;
+
+	/* The x86 SIMD targets are little-endian; memcpy permits byte alignment. */
+	memcpy(&value, input, sizeof(value));
+	return value;
+}
+
+#endif
 
 static void keccak_fast_absorb(uint64_t* state, const uint8_t* message, size_t msglen)
 {
@@ -78,6 +92,52 @@ static size_t keccak_right_encode(uint8_t* buffer, size_t value)
 	buffer[n] = (uint8_t)n;
 
 	return n + 1U;
+}
+
+/* Append encoded fields across rate boundaries before bytepad finalization. */
+static void keccak_absorb_append(hkds_keccak_state* ctx, hkds_keccak_rate rate, uint8_t* pad, size_t* position, const uint8_t* input, size_t length, size_t rounds)
+{
+	size_t taken;
+
+	while (length != 0U)
+	{
+		taken = (size_t)rate - *position;
+		if (taken > length)
+		{
+			taken = length;
+		}
+		utils_memory_copy(pad + *position, input, taken);
+		*position += taken;
+		input += taken;
+		length -= taken;
+		if (*position == (size_t)rate)
+		{
+			keccak_fast_absorb(ctx->state, pad, (size_t)rate);
+			hkds_keccak_permute(ctx, rounds);
+			*position = 0U;
+		}
+	}
+}
+
+static void keccak_absorb_string(hkds_keccak_state* ctx, hkds_keccak_rate rate, uint8_t* pad, size_t* position, const uint8_t* input, size_t length, size_t rounds)
+{
+	uint8_t encoded[sizeof(size_t) + 1U];
+	size_t encoded_length;
+
+	encoded_length = keccak_left_encode(encoded, length * 8U);
+	keccak_absorb_append(ctx, rate, pad, position, encoded, encoded_length, rounds);
+	keccak_absorb_append(ctx, rate, pad, position, input, length, rounds);
+}
+
+static void keccak_absorb_bytepad(hkds_keccak_state* ctx, hkds_keccak_rate rate, uint8_t* pad, size_t position, size_t rounds)
+{
+	/* An exactly filled block was already absorbed by the append routine. */
+	if (position != 0U)
+	{
+		utils_memory_clear(pad + position, (size_t)rate - position);
+		keccak_fast_absorb(ctx->state, pad, (size_t)rate);
+		hkds_keccak_permute(ctx, rounds);
+	}
 }
 
 #if defined(HKDS_SYSTEM_HAS_AVX512)
@@ -182,174 +242,174 @@ static void hkds_keccak_permute_p8x1600(__m512i state[HKDS_KECCAK_STATE_SIZE], s
 		c2 = _mm512_xor_si512(_mm512_xor_si512(_mm512_xor_si512(a2, a7), _mm512_xor_si512(a12, a17)), a22);
 		c3 = _mm512_xor_si512(_mm512_xor_si512(_mm512_xor_si512(a3, a8), _mm512_xor_si512(a13, a18)), a23);
 		c4 = _mm512_xor_si512(_mm512_xor_si512(_mm512_xor_si512(a4, a9), _mm512_xor_si512(a14, a19)), a24);
-		d0 = _mm512_xor_si512(c4, _mm512_or_si512(_mm512_slli_epi64(c1, 1), _mm512_srli_epi64(c1, 64 - 1)));
-		d1 = _mm512_xor_si512(c0, _mm512_or_si512(_mm512_slli_epi64(c2, 1), _mm512_srli_epi64(c2, 64 - 1)));
-		d2 = _mm512_xor_si512(c1, _mm512_or_si512(_mm512_slli_epi64(c3, 1), _mm512_srli_epi64(c3, 64 - 1)));
-		d3 = _mm512_xor_si512(c2, _mm512_or_si512(_mm512_slli_epi64(c4, 1), _mm512_srli_epi64(c4, 64 - 1)));
-		d4 = _mm512_xor_si512(c3, _mm512_or_si512(_mm512_slli_epi64(c0, 1), _mm512_srli_epi64(c0, 64 - 1)));
+		d0 = _mm512_xor_si512(c4, _mm512_rol_epi64(c1, 1));
+		d1 = _mm512_xor_si512(c0, _mm512_rol_epi64(c2, 1));
+		d2 = _mm512_xor_si512(c1, _mm512_rol_epi64(c3, 1));
+		d3 = _mm512_xor_si512(c2, _mm512_rol_epi64(c4, 1));
+		d4 = _mm512_xor_si512(c3, _mm512_rol_epi64(c0, 1));
 		a0 = _mm512_xor_si512(a0, d0);
 		c0 = a0;
 		a6 = _mm512_xor_si512(a6, d1);
-		c1 = _mm512_or_si512(_mm512_slli_epi64(a6, 44), _mm512_srli_epi64(a6, 64 - 44));
+		c1 = _mm512_rol_epi64(a6, 44);
 		a12 = _mm512_xor_si512(a12, d2);
-		c2 = _mm512_or_si512(_mm512_slli_epi64(a12, 43), _mm512_srli_epi64(a12, 64 - 43));
+		c2 = _mm512_rol_epi64(a12, 43);
 		a18 = _mm512_xor_si512(a18, d3);
-		c3 = _mm512_or_si512(_mm512_slli_epi64(a18, 21), _mm512_srli_epi64(a18, 64 - 21));
+		c3 = _mm512_rol_epi64(a18, 21);
 		a24 = _mm512_xor_si512(a24, d4);
-		c4 = _mm512_or_si512(_mm512_slli_epi64(a24, 14), _mm512_srli_epi64(a24, 64 - 14));
-		e0 = _mm512_xor_si512(c0, _mm512_and_si512(_mm512_xor_epi64(c1, _mm512_set1_epi64(-1)), c2));
+		c4 = _mm512_rol_epi64(a24, 14);
+		e0 = _mm512_ternarylogic_epi64(c0, c1, c2, 0xD2);
 		e0 = _mm512_xor_si512(e0, _mm512_set1_epi64(KECCAK_ROUND_CONSTANTS[i]));
-		e1 = _mm512_xor_si512(c1, _mm512_and_si512(_mm512_xor_epi64(c2, _mm512_set1_epi64(-1)), c3));
-		e2 = _mm512_xor_si512(c2, _mm512_and_si512(_mm512_xor_epi64(c3, _mm512_set1_epi64(-1)), c4));
-		e3 = _mm512_xor_si512(c3, _mm512_and_si512(_mm512_xor_epi64(c4, _mm512_set1_epi64(-1)), c0));
-		e4 = _mm512_xor_si512(c4, _mm512_and_si512(_mm512_xor_epi64(c0, _mm512_set1_epi64(-1)), c1));
+		e1 = _mm512_ternarylogic_epi64(c1, c2, c3, 0xD2);
+		e2 = _mm512_ternarylogic_epi64(c2, c3, c4, 0xD2);
+		e3 = _mm512_ternarylogic_epi64(c3, c4, c0, 0xD2);
+		e4 = _mm512_ternarylogic_epi64(c4, c0, c1, 0xD2);
 		a3 = _mm512_xor_si512(a3, d3);
-		c0 = _mm512_or_si512(_mm512_slli_epi64(a3, 28), _mm512_srli_epi64(a3, 64 - 28));
+		c0 = _mm512_rol_epi64(a3, 28);
 		a9 = _mm512_xor_si512(a9, d4);
-		c1 = _mm512_or_si512(_mm512_slli_epi64(a9, 20), _mm512_srli_epi64(a9, 64 - 20));
+		c1 = _mm512_rol_epi64(a9, 20);
 		a10 = _mm512_xor_si512(a10, d0);
-		c2 = _mm512_or_si512(_mm512_slli_epi64(a10, 3), _mm512_srli_epi64(a10, 64 - 3));
+		c2 = _mm512_rol_epi64(a10, 3);
 		a16 = _mm512_xor_si512(a16, d1);
-		c3 = _mm512_or_si512(_mm512_slli_epi64(a16, 45), _mm512_srli_epi64(a16, 64 - 45));
+		c3 = _mm512_rol_epi64(a16, 45);
 		a22 = _mm512_xor_si512(a22, d2);
-		c4 = _mm512_or_si512(_mm512_slli_epi64(a22, 61), _mm512_srli_epi64(a22, 64 - 61));
-		e5 = _mm512_xor_si512(c0, _mm512_and_si512(_mm512_xor_epi64(c1, _mm512_set1_epi64(-1)), c2));
-		e6 = _mm512_xor_si512(c1, _mm512_and_si512(_mm512_xor_epi64(c2, _mm512_set1_epi64(-1)), c3));
-		e7 = _mm512_xor_si512(c2, _mm512_and_si512(_mm512_xor_epi64(c3, _mm512_set1_epi64(-1)), c4));
-		e8 = _mm512_xor_si512(c3, _mm512_and_si512(_mm512_xor_epi64(c4, _mm512_set1_epi64(-1)), c0));
-		e9 = _mm512_xor_si512(c4, _mm512_and_si512(_mm512_xor_epi64(c0, _mm512_set1_epi64(-1)), c1));
+		c4 = _mm512_rol_epi64(a22, 61);
+		e5 = _mm512_ternarylogic_epi64(c0, c1, c2, 0xD2);
+		e6 = _mm512_ternarylogic_epi64(c1, c2, c3, 0xD2);
+		e7 = _mm512_ternarylogic_epi64(c2, c3, c4, 0xD2);
+		e8 = _mm512_ternarylogic_epi64(c3, c4, c0, 0xD2);
+		e9 = _mm512_ternarylogic_epi64(c4, c0, c1, 0xD2);
 		a1 = _mm512_xor_si512(a1, d1);
-		c0 = _mm512_or_si512(_mm512_slli_epi64(a1, 1), _mm512_srli_epi64(a1, 64 - 1));
+		c0 = _mm512_rol_epi64(a1, 1);
 		a7 = _mm512_xor_si512(a7, d2);
-		c1 = _mm512_or_si512(_mm512_slli_epi64(a7, 6), _mm512_srli_epi64(a7, 64 - 6));
+		c1 = _mm512_rol_epi64(a7, 6);
 		a13 = _mm512_xor_si512(a13, d3);
-		c2 = _mm512_or_si512(_mm512_slli_epi64(a13, 25), _mm512_srli_epi64(a13, 64 - 25));
+		c2 = _mm512_rol_epi64(a13, 25);
 		a19 = _mm512_xor_si512(a19, d4);
-		c3 = _mm512_or_si512(_mm512_slli_epi64(a19, 8), _mm512_srli_epi64(a19, 64 - 8));
+		c3 = _mm512_rol_epi64(a19, 8);
 		a20 = _mm512_xor_si512(a20, d0);
-		c4 = _mm512_or_si512(_mm512_slli_epi64(a20, 18), _mm512_srli_epi64(a20, 64 - 18));
-		e10 = _mm512_xor_si512(c0, _mm512_and_si512(_mm512_xor_epi64(c1, _mm512_set1_epi64(-1)), c2));
-		e11 = _mm512_xor_si512(c1, _mm512_and_si512(_mm512_xor_epi64(c2, _mm512_set1_epi64(-1)), c3));
-		e12 = _mm512_xor_si512(c2, _mm512_and_si512(_mm512_xor_epi64(c3, _mm512_set1_epi64(-1)), c4));
-		e13 = _mm512_xor_si512(c3, _mm512_and_si512(_mm512_xor_epi64(c4, _mm512_set1_epi64(-1)), c0));
-		e14 = _mm512_xor_si512(c4, _mm512_and_si512(_mm512_xor_epi64(c0, _mm512_set1_epi64(-1)), c1));
+		c4 = _mm512_rol_epi64(a20, 18);
+		e10 = _mm512_ternarylogic_epi64(c0, c1, c2, 0xD2);
+		e11 = _mm512_ternarylogic_epi64(c1, c2, c3, 0xD2);
+		e12 = _mm512_ternarylogic_epi64(c2, c3, c4, 0xD2);
+		e13 = _mm512_ternarylogic_epi64(c3, c4, c0, 0xD2);
+		e14 = _mm512_ternarylogic_epi64(c4, c0, c1, 0xD2);
 		a4 = _mm512_xor_si512(a4, d4);
-		c0 = _mm512_or_si512(_mm512_slli_epi64(a4, 27), _mm512_srli_epi64(a4, 64 - 27));
+		c0 = _mm512_rol_epi64(a4, 27);
 		a5 = _mm512_xor_si512(a5, d0);
-		c1 = _mm512_or_si512(_mm512_slli_epi64(a5, 36), _mm512_srli_epi64(a5, 64 - 36));
+		c1 = _mm512_rol_epi64(a5, 36);
 		a11 = _mm512_xor_si512(a11, d1);
-		c2 = _mm512_or_si512(_mm512_slli_epi64(a11, 10), _mm512_srli_epi64(a11, 64 - 10));
+		c2 = _mm512_rol_epi64(a11, 10);
 		a17 = _mm512_xor_si512(a17, d2);
-		c3 = _mm512_or_si512(_mm512_slli_epi64(a17, 15), _mm512_srli_epi64(a17, 64 - 15));
+		c3 = _mm512_rol_epi64(a17, 15);
 		a23 = _mm512_xor_si512(a23, d3);
-		c4 = _mm512_or_si512(_mm512_slli_epi64(a23, 56), _mm512_srli_epi64(a23, 64 - 56));
-		e15 = _mm512_xor_si512(c0, _mm512_and_si512(_mm512_xor_epi64(c1, _mm512_set1_epi64(-1)), c2));
-		e16 = _mm512_xor_si512(c1, _mm512_and_si512(_mm512_xor_epi64(c2, _mm512_set1_epi64(-1)), c3));
-		e17 = _mm512_xor_si512(c2, _mm512_and_si512(_mm512_xor_epi64(c3, _mm512_set1_epi64(-1)), c4));
-		e18 = _mm512_xor_si512(c3, _mm512_and_si512(_mm512_xor_epi64(c4, _mm512_set1_epi64(-1)), c0));
-		e19 = _mm512_xor_si512(c4, _mm512_and_si512(_mm512_xor_epi64(c0, _mm512_set1_epi64(-1)), c1));
+		c4 = _mm512_rol_epi64(a23, 56);
+		e15 = _mm512_ternarylogic_epi64(c0, c1, c2, 0xD2);
+		e16 = _mm512_ternarylogic_epi64(c1, c2, c3, 0xD2);
+		e17 = _mm512_ternarylogic_epi64(c2, c3, c4, 0xD2);
+		e18 = _mm512_ternarylogic_epi64(c3, c4, c0, 0xD2);
+		e19 = _mm512_ternarylogic_epi64(c4, c0, c1, 0xD2);
 		a2 = _mm512_xor_si512(a2, d2);
-		c0 = _mm512_or_si512(_mm512_slli_epi64(a2, 62), _mm512_srli_epi64(a2, 64 - 62));
+		c0 = _mm512_rol_epi64(a2, 62);
 		a8 = _mm512_xor_si512(a8, d3);
-		c1 = _mm512_or_si512(_mm512_slli_epi64(a8, 55), _mm512_srli_epi64(a8, 64 - 55));
+		c1 = _mm512_rol_epi64(a8, 55);
 		a14 = _mm512_xor_si512(a14, d4);
-		c2 = _mm512_or_si512(_mm512_slli_epi64(a14, 39), _mm512_srli_epi64(a14, 64 - 39));
+		c2 = _mm512_rol_epi64(a14, 39);
 		a15 = _mm512_xor_si512(a15, d0);
-		c3 = _mm512_or_si512(_mm512_slli_epi64(a15, 41), _mm512_srli_epi64(a15, 64 - 41));
+		c3 = _mm512_rol_epi64(a15, 41);
 		a21 = _mm512_xor_si512(a21, d1);
-		c4 = _mm512_or_si512(_mm512_slli_epi64(a21, 2), _mm512_srli_epi64(a21, 64 - 2));
-		e20 = _mm512_xor_si512(c0, _mm512_and_si512(_mm512_xor_epi64(c1, _mm512_set1_epi64(-1)), c2));
-		e21 = _mm512_xor_si512(c1, _mm512_and_si512(_mm512_xor_epi64(c2, _mm512_set1_epi64(-1)), c3));
-		e22 = _mm512_xor_si512(c2, _mm512_and_si512(_mm512_xor_epi64(c3, _mm512_set1_epi64(-1)), c4));
-		e23 = _mm512_xor_si512(c3, _mm512_and_si512(_mm512_xor_epi64(c4, _mm512_set1_epi64(-1)), c0));
-		e24 = _mm512_xor_si512(c4, _mm512_and_si512(_mm512_xor_epi64(c0, _mm512_set1_epi64(-1)), c1));
+		c4 = _mm512_rol_epi64(a21, 2);
+		e20 = _mm512_ternarylogic_epi64(c0, c1, c2, 0xD2);
+		e21 = _mm512_ternarylogic_epi64(c1, c2, c3, 0xD2);
+		e22 = _mm512_ternarylogic_epi64(c2, c3, c4, 0xD2);
+		e23 = _mm512_ternarylogic_epi64(c3, c4, c0, 0xD2);
+		e24 = _mm512_ternarylogic_epi64(c4, c0, c1, 0xD2);
 		/* round n + 1 */
 		c0 = _mm512_xor_si512(_mm512_xor_si512(_mm512_xor_si512(e0, e5), _mm512_xor_si512(e10, e15)), e20);
 		c1 = _mm512_xor_si512(_mm512_xor_si512(_mm512_xor_si512(e1, e6), _mm512_xor_si512(e11, e16)), e21);
 		c2 = _mm512_xor_si512(_mm512_xor_si512(_mm512_xor_si512(e2, e7), _mm512_xor_si512(e12, e17)), e22);
 		c3 = _mm512_xor_si512(_mm512_xor_si512(_mm512_xor_si512(e3, e8), _mm512_xor_si512(e13, e18)), e23);
 		c4 = _mm512_xor_si512(_mm512_xor_si512(_mm512_xor_si512(e4, e9), _mm512_xor_si512(e14, e19)), e24);
-		d0 = _mm512_xor_si512(c4, _mm512_or_si512(_mm512_slli_epi64(c1, 1), _mm512_srli_epi64(c1, 64 - 1)));
-		d1 = _mm512_xor_si512(c0, _mm512_or_si512(_mm512_slli_epi64(c2, 1), _mm512_srli_epi64(c2, 64 - 1)));
-		d2 = _mm512_xor_si512(c1, _mm512_or_si512(_mm512_slli_epi64(c3, 1), _mm512_srli_epi64(c3, 64 - 1)));
-		d3 = _mm512_xor_si512(c2, _mm512_or_si512(_mm512_slli_epi64(c4, 1), _mm512_srli_epi64(c4, 64 - 1)));
-		d4 = _mm512_xor_si512(c3, _mm512_or_si512(_mm512_slli_epi64(c0, 1), _mm512_srli_epi64(c0, 64 - 1)));
+		d0 = _mm512_xor_si512(c4, _mm512_rol_epi64(c1, 1));
+		d1 = _mm512_xor_si512(c0, _mm512_rol_epi64(c2, 1));
+		d2 = _mm512_xor_si512(c1, _mm512_rol_epi64(c3, 1));
+		d3 = _mm512_xor_si512(c2, _mm512_rol_epi64(c4, 1));
+		d4 = _mm512_xor_si512(c3, _mm512_rol_epi64(c0, 1));
 		e0 = _mm512_xor_si512(e0, d0);
 		c0 = e0;
 		e6 = _mm512_xor_si512(e6, d1);
-		c1 = _mm512_or_si512(_mm512_slli_epi64(e6, 44), _mm512_srli_epi64(e6, 64 - 44));
+		c1 = _mm512_rol_epi64(e6, 44);
 		e12 = _mm512_xor_si512(e12, d2);
-		c2 = _mm512_or_si512(_mm512_slli_epi64(e12, 43), _mm512_srli_epi64(e12, 64 - 43));
+		c2 = _mm512_rol_epi64(e12, 43);
 		e18 = _mm512_xor_si512(e18, d3);
-		c3 = _mm512_or_si512(_mm512_slli_epi64(e18, 21), _mm512_srli_epi64(e18, 64 - 21));
+		c3 = _mm512_rol_epi64(e18, 21);
 		e24 = _mm512_xor_si512(e24, d4);
-		c4 = _mm512_or_si512(_mm512_slli_epi64(e24, 14), _mm512_srli_epi64(e24, 64 - 14));
-		a0 = _mm512_xor_si512(c0, _mm512_and_si512(_mm512_xor_epi64(c1, _mm512_set1_epi64(-1)), c2));
+		c4 = _mm512_rol_epi64(e24, 14);
+		a0 = _mm512_ternarylogic_epi64(c0, c1, c2, 0xD2);
 		a0 = _mm512_xor_si512(a0, _mm512_set1_epi64(KECCAK_ROUND_CONSTANTS[i + 1U]));
-		a1 = _mm512_xor_si512(c1, _mm512_and_si512(_mm512_xor_epi64(c2, _mm512_set1_epi64(-1)), c3));
-		a2 = _mm512_xor_si512(c2, _mm512_and_si512(_mm512_xor_epi64(c3, _mm512_set1_epi64(-1)), c4));
-		a3 = _mm512_xor_si512(c3, _mm512_and_si512(_mm512_xor_epi64(c4, _mm512_set1_epi64(-1)), c0));
-		a4 = _mm512_xor_si512(c4, _mm512_and_si512(_mm512_xor_epi64(c0, _mm512_set1_epi64(-1)), c1));
+		a1 = _mm512_ternarylogic_epi64(c1, c2, c3, 0xD2);
+		a2 = _mm512_ternarylogic_epi64(c2, c3, c4, 0xD2);
+		a3 = _mm512_ternarylogic_epi64(c3, c4, c0, 0xD2);
+		a4 = _mm512_ternarylogic_epi64(c4, c0, c1, 0xD2);
 		e3 = _mm512_xor_si512(e3, d3);
-		c0 = _mm512_or_si512(_mm512_slli_epi64(e3, 28), _mm512_srli_epi64(e3, 64 - 28));
+		c0 = _mm512_rol_epi64(e3, 28);
 		e9 = _mm512_xor_si512(e9, d4);
-		c1 = _mm512_or_si512(_mm512_slli_epi64(e9, 20), _mm512_srli_epi64(e9, 64 - 20));
+		c1 = _mm512_rol_epi64(e9, 20);
 		e10 = _mm512_xor_si512(e10, d0);
-		c2 = _mm512_or_si512(_mm512_slli_epi64(e10, 3), _mm512_srli_epi64(e10, 64 - 3));
+		c2 = _mm512_rol_epi64(e10, 3);
 		e16 = _mm512_xor_si512(e16, d1);
-		c3 = _mm512_or_si512(_mm512_slli_epi64(e16, 45), _mm512_srli_epi64(e16, 64 - 45));
+		c3 = _mm512_rol_epi64(e16, 45);
 		e22 = _mm512_xor_si512(e22, d2);
-		c4 = _mm512_or_si512(_mm512_slli_epi64(e22, 61), _mm512_srli_epi64(e22, 64 - 61));
-		a5 = _mm512_xor_si512(c0, _mm512_and_si512(_mm512_xor_epi64(c1, _mm512_set1_epi64(-1)), c2));
-		a6 = _mm512_xor_si512(c1, _mm512_and_si512(_mm512_xor_epi64(c2, _mm512_set1_epi64(-1)), c3));
-		a7 = _mm512_xor_si512(c2, _mm512_and_si512(_mm512_xor_epi64(c3, _mm512_set1_epi64(-1)), c4));
-		a8 = _mm512_xor_si512(c3, _mm512_and_si512(_mm512_xor_epi64(c4, _mm512_set1_epi64(-1)), c0));
-		a9 = _mm512_xor_si512(c4, _mm512_and_si512(_mm512_xor_epi64(c0, _mm512_set1_epi64(-1)), c1));
+		c4 = _mm512_rol_epi64(e22, 61);
+		a5 = _mm512_ternarylogic_epi64(c0, c1, c2, 0xD2);
+		a6 = _mm512_ternarylogic_epi64(c1, c2, c3, 0xD2);
+		a7 = _mm512_ternarylogic_epi64(c2, c3, c4, 0xD2);
+		a8 = _mm512_ternarylogic_epi64(c3, c4, c0, 0xD2);
+		a9 = _mm512_ternarylogic_epi64(c4, c0, c1, 0xD2);
 		e1 = _mm512_xor_si512(e1, d1);
-		c0 = _mm512_or_si512(_mm512_slli_epi64(e1, 1), _mm512_srli_epi64(e1, 64 - 1));
+		c0 = _mm512_rol_epi64(e1, 1);
 		e7 = _mm512_xor_si512(e7, d2);
-		c1 = _mm512_or_si512(_mm512_slli_epi64(e7, 6), _mm512_srli_epi64(e7, 64 - 6));
+		c1 = _mm512_rol_epi64(e7, 6);
 		e13 = _mm512_xor_si512(e13, d3);
-		c2 = _mm512_or_si512(_mm512_slli_epi64(e13, 25), _mm512_srli_epi64(e13, 64 - 25));
+		c2 = _mm512_rol_epi64(e13, 25);
 		e19 = _mm512_xor_si512(e19, d4);
-		c3 = _mm512_or_si512(_mm512_slli_epi64(e19, 8), _mm512_srli_epi64(e19, 64 - 8));
+		c3 = _mm512_rol_epi64(e19, 8);
 		e20 = _mm512_xor_si512(e20, d0);
-		c4 = _mm512_or_si512(_mm512_slli_epi64(e20, 18), _mm512_srli_epi64(e20, 64 - 18));
-		a10 = _mm512_xor_si512(c0, _mm512_and_si512(_mm512_xor_epi64(c1, _mm512_set1_epi64(-1)), c2));
-		a11 = _mm512_xor_si512(c1, _mm512_and_si512(_mm512_xor_epi64(c2, _mm512_set1_epi64(-1)), c3));
-		a12 = _mm512_xor_si512(c2, _mm512_and_si512(_mm512_xor_epi64(c3, _mm512_set1_epi64(-1)), c4));
-		a13 = _mm512_xor_si512(c3, _mm512_and_si512(_mm512_xor_epi64(c4, _mm512_set1_epi64(-1)), c0));
-		a14 = _mm512_xor_si512(c4, _mm512_and_si512(_mm512_xor_epi64(c0, _mm512_set1_epi64(-1)), c1));
+		c4 = _mm512_rol_epi64(e20, 18);
+		a10 = _mm512_ternarylogic_epi64(c0, c1, c2, 0xD2);
+		a11 = _mm512_ternarylogic_epi64(c1, c2, c3, 0xD2);
+		a12 = _mm512_ternarylogic_epi64(c2, c3, c4, 0xD2);
+		a13 = _mm512_ternarylogic_epi64(c3, c4, c0, 0xD2);
+		a14 = _mm512_ternarylogic_epi64(c4, c0, c1, 0xD2);
 		e4 = _mm512_xor_si512(e4, d4);
-		c0 = _mm512_or_si512(_mm512_slli_epi64(e4, 27), _mm512_srli_epi64(e4, 64 - 27));
+		c0 = _mm512_rol_epi64(e4, 27);
 		e5 = _mm512_xor_si512(e5, d0);
-		c1 = _mm512_or_si512(_mm512_slli_epi64(e5, 36), _mm512_srli_epi64(e5, 64 - 36));
+		c1 = _mm512_rol_epi64(e5, 36);
 		e11 = _mm512_xor_si512(e11, d1);
-		c2 = _mm512_or_si512(_mm512_slli_epi64(e11, 10), _mm512_srli_epi64(e11, 64 - 10));
+		c2 = _mm512_rol_epi64(e11, 10);
 		e17 = _mm512_xor_si512(e17, d2);
-		c3 = _mm512_or_si512(_mm512_slli_epi64(e17, 15), _mm512_srli_epi64(e17, 64 - 15));
+		c3 = _mm512_rol_epi64(e17, 15);
 		e23 = _mm512_xor_si512(e23, d3);
-		c4 = _mm512_or_si512(_mm512_slli_epi64(e23, 56), _mm512_srli_epi64(e23, 64 - 56));
-		a15 = _mm512_xor_si512(c0, _mm512_and_si512(_mm512_xor_epi64(c1, _mm512_set1_epi64(-1)), c2));
-		a16 = _mm512_xor_si512(c1, _mm512_and_si512(_mm512_xor_epi64(c2, _mm512_set1_epi64(-1)), c3));
-		a17 = _mm512_xor_si512(c2, _mm512_and_si512(_mm512_xor_epi64(c3, _mm512_set1_epi64(-1)), c4));
-		a18 = _mm512_xor_si512(c3, _mm512_and_si512(_mm512_xor_epi64(c4, _mm512_set1_epi64(-1)), c0));
-		a19 = _mm512_xor_si512(c4, _mm512_and_si512(_mm512_xor_epi64(c0, _mm512_set1_epi64(-1)), c1));
+		c4 = _mm512_rol_epi64(e23, 56);
+		a15 = _mm512_ternarylogic_epi64(c0, c1, c2, 0xD2);
+		a16 = _mm512_ternarylogic_epi64(c1, c2, c3, 0xD2);
+		a17 = _mm512_ternarylogic_epi64(c2, c3, c4, 0xD2);
+		a18 = _mm512_ternarylogic_epi64(c3, c4, c0, 0xD2);
+		a19 = _mm512_ternarylogic_epi64(c4, c0, c1, 0xD2);
 		e2 = _mm512_xor_si512(e2, d2);
-		c0 = _mm512_or_si512(_mm512_slli_epi64(e2, 62), _mm512_srli_epi64(e2, 64 - 62));
+		c0 = _mm512_rol_epi64(e2, 62);
 		e8 = _mm512_xor_si512(e8, d3);
-		c1 = _mm512_or_si512(_mm512_slli_epi64(e8, 55), _mm512_srli_epi64(e8, 64 - 55));
+		c1 = _mm512_rol_epi64(e8, 55);
 		e14 = _mm512_xor_si512(e14, d4);
-		c2 = _mm512_or_si512(_mm512_slli_epi64(e14, 39), _mm512_srli_epi64(e14, 64 - 39));
+		c2 = _mm512_rol_epi64(e14, 39);
 		e15 = _mm512_xor_si512(e15, d0);
-		c3 = _mm512_or_si512(_mm512_slli_epi64(e15, 41), _mm512_srli_epi64(e15, 64 - 41));
+		c3 = _mm512_rol_epi64(e15, 41);
 		e21 = _mm512_xor_si512(e21, d1);
-		c4 = _mm512_or_si512(_mm512_slli_epi64(e21, 2), _mm512_srli_epi64(e21, 64 - 2));
-		a20 = _mm512_xor_si512(c0, _mm512_and_si512(_mm512_xor_epi64(c1, _mm512_set1_epi64(-1)), c2));
-		a21 = _mm512_xor_si512(c1, _mm512_and_si512(_mm512_xor_epi64(c2, _mm512_set1_epi64(-1)), c3));
-		a22 = _mm512_xor_si512(c2, _mm512_and_si512(_mm512_xor_epi64(c3, _mm512_set1_epi64(-1)), c4));
-		a23 = _mm512_xor_si512(c3, _mm512_and_si512(_mm512_xor_epi64(c4, _mm512_set1_epi64(-1)), c0));
-		a24 = _mm512_xor_si512(c4, _mm512_and_si512(_mm512_xor_epi64(c0, _mm512_set1_epi64(-1)), c1));
+		c4 = _mm512_rol_epi64(e21, 2);
+		a20 = _mm512_ternarylogic_epi64(c0, c1, c2, 0xD2);
+		a21 = _mm512_ternarylogic_epi64(c1, c2, c3, 0xD2);
+		a22 = _mm512_ternarylogic_epi64(c2, c3, c4, 0xD2);
+		a23 = _mm512_ternarylogic_epi64(c3, c4, c0, 0xD2);
+		a24 = _mm512_ternarylogic_epi64(c4, c0, c1, 0xD2);
 	}
 
 	state[0U] = a0;
@@ -712,7 +772,7 @@ void hkds_keccak_absorb(hkds_keccak_state* ctx, hkds_keccak_rate rate, const uin
 
 		utils_memory_copy(msg, message, msglen);
 		msg[msglen] = domain;
-		utils_memory_clear((msg + msglen + 1U), rate - msglen + 1U);
+		utils_memory_clear((msg + msglen + 1U), (size_t)rate - msglen - 1U);
 		msg[rate - 1U] |= 128U;
 
 #if defined(HKDS_SYSTEM_IS_LITTLE_ENDIAN)
@@ -726,81 +786,42 @@ void hkds_keccak_absorb(hkds_keccak_state* ctx, hkds_keccak_rate rate, const uin
 	}
 }
 
-static void hkds_keccak_absorb_key_custom(hkds_keccak_state* ctx, hkds_keccak_rate rate, const uint8_t* key, size_t keylen, const uint8_t* custom, size_t custlen, const uint8_t* name, size_t namelen, size_t rounds)
+void hkds_keccak_absorb_custom(hkds_keccak_state* ctx, hkds_keccak_rate rate, const uint8_t* custom, size_t custlen, const uint8_t* name, size_t namelen, size_t rounds)
 {
 	HKDS_ASSERT(ctx != NULL);
+	HKDS_ASSERT(custom != NULL || custlen == 0U);
+	HKDS_ASSERT(name != NULL || namelen == 0U);
 
-	uint8_t pad[HKDS_KECCAK_STATE_BYTE_SIZE] = { 0U };
-	size_t oft;
-	size_t i;
+	uint8_t pad[HKDS_KECCAK_STATE_BYTE_SIZE];
+	size_t position;
 
-	utils_memory_clear((uint8_t*)ctx->state, sizeof(ctx->state));
-	utils_memory_clear(ctx->buffer, sizeof(ctx->buffer));
-	ctx->position = 0U;
+	position = keccak_left_encode(pad, (size_t)rate);
+	keccak_absorb_string(ctx, rate, pad, &position, name, namelen, rounds);
+	keccak_absorb_string(ctx, rate, pad, &position, custom, custlen, rounds);
+	keccak_absorb_bytepad(ctx, rate, pad, position, rounds);
+	utils_memory_secure_erase(pad, sizeof(pad));
+}
 
-	/* stage 1: name + custom */
+void hkds_keccak_absorb_key_custom(hkds_keccak_state* ctx, hkds_keccak_rate rate, const uint8_t* key, size_t keylen, const uint8_t* custom, size_t custlen, const uint8_t* name, size_t namelen, size_t rounds)
+{
+	HKDS_ASSERT(ctx != NULL);
+	HKDS_ASSERT(key != NULL || keylen == 0U);
+	HKDS_ASSERT(custom != NULL || custlen == 0U);
+	HKDS_ASSERT(name != NULL || namelen == 0U);
 
-	oft = keccak_left_encode(pad, rate);
-	oft += keccak_left_encode((pad + oft), namelen * 8U);
+	uint8_t pad[HKDS_KECCAK_STATE_BYTE_SIZE];
+	size_t position;
 
-	if (name != NULL)
-	{
-		for (i = 0U; i < namelen; ++i)
-		{
-			pad[oft + i] = name[i];
-		}
-	}
+	hkds_keccak_initialize_state(ctx);
+	position = keccak_left_encode(pad, (size_t)rate);
+	keccak_absorb_string(ctx, rate, pad, &position, name, namelen, rounds);
+	keccak_absorb_string(ctx, rate, pad, &position, custom, custlen, rounds);
+	keccak_absorb_bytepad(ctx, rate, pad, position, rounds);
 
-	oft += namelen;
-	oft += keccak_left_encode((pad + oft), custlen * 8U);
-
-	if (custom != NULL)
-	{
-		for (i = 0U; i < custlen; ++i)
-		{
-			if (oft == rate)
-			{
-				keccak_fast_absorb(ctx->state, pad, rate);
-				hkds_keccak_permute(ctx, rounds);
-				oft = 0U;
-			}
-
-			pad[oft] = custom[i];
-			++oft;
-		}
-	}
-
-	utils_memory_clear((pad + oft), rate - oft);
-	keccak_fast_absorb(ctx->state, pad, rate);
-	hkds_keccak_permute(ctx, rounds);
-
-
-	/* stage 2: key */
-
-	utils_memory_clear(pad, rate);
-
-	oft = keccak_left_encode(pad, rate);
-	oft += keccak_left_encode((pad + oft), keylen * 8U);
-
-	if (key != NULL)
-	{
-		for (i = 0U; i < keylen; ++i)
-		{
-			if (oft == rate)
-			{
-				keccak_fast_absorb(ctx->state, pad, rate);
-				hkds_keccak_permute(ctx, rounds);
-				oft = 0U;
-			}
-
-			pad[oft] = key[i];
-			++oft;
-		}
-	}
-
-	utils_memory_clear((pad + oft), rate - oft);
-	keccak_fast_absorb(ctx->state, pad, rate);
-	hkds_keccak_permute(ctx, rounds);
+	position = keccak_left_encode(pad, (size_t)rate);
+	keccak_absorb_string(ctx, rate, pad, &position, key, keylen, rounds);
+	keccak_absorb_bytepad(ctx, rate, pad, position, rounds);
+	utils_memory_secure_erase(pad, sizeof(pad));
 }
 
 void hkds_keccak_dispose(hkds_keccak_state* ctx)
@@ -809,8 +830,8 @@ void hkds_keccak_dispose(hkds_keccak_state* ctx)
 
 	if (ctx != NULL)
 	{
-		utils_memory_clear((uint8_t*)ctx->state, sizeof(ctx->state));
-		utils_memory_clear(ctx->buffer, sizeof(ctx->buffer));
+		utils_memory_secure_erase(ctx->state, sizeof(ctx->state));
+		utils_memory_secure_erase(ctx->buffer, sizeof(ctx->buffer));
 		ctx->position = 0U;
 	}
 }
@@ -820,42 +841,32 @@ void hkds_keccak_finalize(hkds_keccak_state* ctx, hkds_keccak_rate rate, uint8_t
 	HKDS_ASSERT(ctx != NULL);
 	HKDS_ASSERT(output != NULL);
 
-	uint8_t buf[sizeof(size_t) + 1U] = { 0U };
-	uint8_t pad[HKDS_KECCAK_STATE_BYTE_SIZE] = { 0U };
-	size_t bitlen;
+	uint8_t encoded[sizeof(size_t) + 1U];
+	uint8_t pad[HKDS_KECCAK_STATE_BYTE_SIZE];
+	size_t encoded_length;
+	size_t position;
+	size_t blocks;
 
 	if (ctx != NULL && output != NULL)
 	{
-		utils_memory_copy(pad, ctx->buffer, ctx->position);
-		bitlen = keccak_right_encode(buf, outlen * 8U);
+		position = ctx->position;
+		utils_memory_copy(pad, ctx->buffer, position);
+		encoded_length = keccak_right_encode(encoded, outlen * 8U);
+		keccak_absorb_append(ctx, rate, pad, &position, encoded, encoded_length, rounds);
+		utils_memory_clear(pad + position, (size_t)rate - position);
+		pad[position] = domain;
+		pad[(size_t)rate - 1U] |= 128U;
+		keccak_fast_absorb(ctx->state, pad, (size_t)rate);
 
-		if (ctx->position + bitlen >= (size_t)rate)
-		{
-			keccak_fast_absorb(ctx->state, pad, ctx->position);
-			hkds_keccak_permute(ctx, rounds);
-			ctx->position = 0U;
-		}
-
-		utils_memory_copy((pad + ctx->position), buf, bitlen);
-
-		pad[ctx->position + bitlen] = domain;
-		pad[rate - 1U] |= 128U;
-		keccak_fast_absorb(ctx->state, pad, rate);
-
-		while (outlen >= (size_t)rate)
-		{
-			hkds_keccak_squeezeblocks(ctx, pad, 1U, rate, rounds);
-			utils_memory_copy(output, pad, rate);
-			output += rate;
-			outlen -= rate;
-		}
-
-		if (outlen > 0U)
+		blocks = outlen / (size_t)rate;
+		hkds_keccak_squeezeblocks(ctx, output, blocks, rate, rounds);
+		output += blocks * (size_t)rate;
+		outlen -= blocks * (size_t)rate;
+		if (outlen != 0U)
 		{
 			hkds_keccak_squeezeblocks(ctx, pad, 1U, rate, rounds);
 			utils_memory_copy(output, pad, outlen);
 		}
-
 		utils_memory_clear(ctx->buffer, sizeof(ctx->buffer));
 		ctx->position = 0U;
 	}
@@ -1175,6 +1186,2216 @@ static void hkds_keccak_permute_p1600c(uint64_t* state, size_t rounds)
 	state[24U] = Asu;
 }
 
+void hkds_keccak_permute_p1600u(uint64_t* state)
+{
+	HKDS_ASSERT(state != NULL);
+
+	uint64_t Aba;
+	uint64_t Abe;
+	uint64_t Abi;
+	uint64_t Abo;
+	uint64_t Abu;
+	uint64_t Aga;
+	uint64_t Age;
+	uint64_t Agi;
+	uint64_t Ago;
+	uint64_t Agu;
+	uint64_t Aka;
+	uint64_t Ake;
+	uint64_t Aki;
+	uint64_t Ako;
+	uint64_t Aku;
+	uint64_t Ama;
+	uint64_t Ame;
+	uint64_t Ami;
+	uint64_t Amo;
+	uint64_t Amu;
+	uint64_t Asa;
+	uint64_t Ase;
+	uint64_t Asi;
+	uint64_t Aso;
+	uint64_t Asu;
+	uint64_t Ca;
+	uint64_t Ce;
+	uint64_t Ci;
+	uint64_t Co;
+	uint64_t Cu;
+	uint64_t Da;
+	uint64_t De;
+	uint64_t Di;
+	uint64_t Do;
+	uint64_t Du;
+	uint64_t Eba;
+	uint64_t Ebe;
+	uint64_t Ebi;
+	uint64_t Ebo;
+	uint64_t Ebu;
+	uint64_t Ega;
+	uint64_t Ege;
+	uint64_t Egi;
+	uint64_t Ego;
+	uint64_t Egu;
+	uint64_t Eka;
+	uint64_t Eke;
+	uint64_t Eki;
+	uint64_t Eko;
+	uint64_t Eku;
+	uint64_t Ema;
+	uint64_t Eme;
+	uint64_t Emi;
+	uint64_t Emo;
+	uint64_t Emu;
+	uint64_t Esa;
+	uint64_t Ese;
+	uint64_t Esi;
+	uint64_t Eso;
+	uint64_t Esu;
+
+	if (state != NULL)
+	{
+		Aba = state[0U];
+		Abe = state[1U];
+		Abi = state[2U];
+		Abo = state[3U];
+		Abu = state[4U];
+		Aga = state[5U];
+		Age = state[6U];
+		Agi = state[7U];
+		Ago = state[8U];
+		Agu = state[9U];
+		Aka = state[10U];
+		Ake = state[11U];
+		Aki = state[12U];
+		Ako = state[13U];
+		Aku = state[14U];
+		Ama = state[15U];
+		Ame = state[16U];
+		Ami = state[17U];
+		Amo = state[18U];
+		Amu = state[19U];
+		Asa = state[20U];
+		Ase = state[21U];
+		Asi = state[22U];
+		Aso = state[23U];
+		Asu = state[24U];
+
+		/* round 1 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x0000000000000001ULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56U);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 2 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x0000000000008082ULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+		/* round 3 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x800000000000808AULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 4 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x8000000080008000ULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18U);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+		/* round 5 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x000000000000808BULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56U);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 6 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x0000000080000001ULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18U);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+		/* round 7 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x8000000080008081ULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56U);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 8 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x8000000000008009ULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18U);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+		/* round 9 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x000000000000008AULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56U);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 10 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x0000000000000088ULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18U);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+		/* round 11 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x0000000080008009ULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56U);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 12 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x000000008000000AULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18U);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+		/* round 13 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x000000008000808BULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56U);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 14 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x800000000000008BULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18U);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+		/* round 15 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x8000000000008089ULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56U);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 16 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x8000000000008003ULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18U);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+		/* round 17 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x8000000000008002ULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56U);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 18 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x8000000000000080ULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18U);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+		/* round 19 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x000000000000800AULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56U);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 20 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x800000008000000AULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18U);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+		/* round 21 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x8000000080008081ULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56U);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 22 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x8000000000008080ULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18U);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+		/* round 23 */
+		Ca = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
+		Ce = Abe ^ Age ^ Ake ^ Ame ^ Ase;
+		Ci = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
+		Co = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
+		Cu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Aba ^= Da;
+		Ca = Aba;
+		Age ^= De;
+		Ce = utils_integer_rotl64(Age, 44U);
+		Aki ^= Di;
+		Ci = utils_integer_rotl64(Aki, 43U);
+		Amo ^= Do;
+		Co = utils_integer_rotl64(Amo, 21U);
+		Asu ^= Du;
+		Cu = utils_integer_rotl64(Asu, 14U);
+		Eba = Ca ^ ((~Ce) & Ci);
+		Eba ^= 0x0000000080000001ULL;
+		Ebe = Ce ^ ((~Ci) & Co);
+		Ebi = Ci ^ ((~Co) & Cu);
+		Ebo = Co ^ ((~Cu) & Ca);
+		Ebu = Cu ^ ((~Ca) & Ce);
+		Abo ^= Do;
+		Ca = utils_integer_rotl64(Abo, 28U);
+		Agu ^= Du;
+		Ce = utils_integer_rotl64(Agu, 20U);
+		Aka ^= Da;
+		Ci = utils_integer_rotl64(Aka, 3U);
+		Ame ^= De;
+		Co = utils_integer_rotl64(Ame, 45U);
+		Asi ^= Di;
+		Cu = utils_integer_rotl64(Asi, 61U);
+		Ega = Ca ^ ((~Ce) & Ci);
+		Ege = Ce ^ ((~Ci) & Co);
+		Egi = Ci ^ ((~Co) & Cu);
+		Ego = Co ^ ((~Cu) & Ca);
+		Egu = Cu ^ ((~Ca) & Ce);
+		Abe ^= De;
+		Ca = utils_integer_rotl64(Abe, 1U);
+		Agi ^= Di;
+		Ce = utils_integer_rotl64(Agi, 6U);
+		Ako ^= Do;
+		Ci = utils_integer_rotl64(Ako, 25U);
+		Amu ^= Du;
+		Co = utils_integer_rotl64(Amu, 8U);
+		Asa ^= Da;
+		Cu = utils_integer_rotl64(Asa, 18U);
+		Eka = Ca ^ ((~Ce) & Ci);
+		Eke = Ce ^ ((~Ci) & Co);
+		Eki = Ci ^ ((~Co) & Cu);
+		Eko = Co ^ ((~Cu) & Ca);
+		Eku = Cu ^ ((~Ca) & Ce);
+		Abu ^= Du;
+		Ca = utils_integer_rotl64(Abu, 27U);
+		Aga ^= Da;
+		Ce = utils_integer_rotl64(Aga, 36U);
+		Ake ^= De;
+		Ci = utils_integer_rotl64(Ake, 10U);
+		Ami ^= Di;
+		Co = utils_integer_rotl64(Ami, 15U);
+		Aso ^= Do;
+		Cu = utils_integer_rotl64(Aso, 56U);
+		Ema = Ca ^ ((~Ce) & Ci);
+		Eme = Ce ^ ((~Ci) & Co);
+		Emi = Ci ^ ((~Co) & Cu);
+		Emo = Co ^ ((~Cu) & Ca);
+		Emu = Cu ^ ((~Ca) & Ce);
+		Abi ^= Di;
+		Ca = utils_integer_rotl64(Abi, 62U);
+		Ago ^= Do;
+		Ce = utils_integer_rotl64(Ago, 55U);
+		Aku ^= Du;
+		Ci = utils_integer_rotl64(Aku, 39U);
+		Ama ^= Da;
+		Co = utils_integer_rotl64(Ama, 41U);
+		Ase ^= De;
+		Cu = utils_integer_rotl64(Ase, 2U);
+		Esa = Ca ^ ((~Ce) & Ci);
+		Ese = Ce ^ ((~Ci) & Co);
+		Esi = Ci ^ ((~Co) & Cu);
+		Eso = Co ^ ((~Cu) & Ca);
+		Esu = Cu ^ ((~Ca) & Ce);
+		/* round 24 */
+		Ca = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
+		Ce = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
+		Ci = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
+		Co = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
+		Cu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
+		Da = Cu ^ utils_integer_rotl64(Ce, 1U);
+		De = Ca ^ utils_integer_rotl64(Ci, 1U);
+		Di = Ce ^ utils_integer_rotl64(Co, 1U);
+		Do = Ci ^ utils_integer_rotl64(Cu, 1U);
+		Du = Co ^ utils_integer_rotl64(Ca, 1U);
+		Eba ^= Da;
+		Ca = Eba;
+		Ege ^= De;
+		Ce = utils_integer_rotl64(Ege, 44U);
+		Eki ^= Di;
+		Ci = utils_integer_rotl64(Eki, 43U);
+		Emo ^= Do;
+		Co = utils_integer_rotl64(Emo, 21U);
+		Esu ^= Du;
+		Cu = utils_integer_rotl64(Esu, 14U);
+		Aba = Ca ^ ((~Ce) & Ci);
+		Aba ^= 0x8000000080008008ULL;
+		Abe = Ce ^ ((~Ci) & Co);
+		Abi = Ci ^ ((~Co) & Cu);
+		Abo = Co ^ ((~Cu) & Ca);
+		Abu = Cu ^ ((~Ca) & Ce);
+		Ebo ^= Do;
+		Ca = utils_integer_rotl64(Ebo, 28U);
+		Egu ^= Du;
+		Ce = utils_integer_rotl64(Egu, 20U);
+		Eka ^= Da;
+		Ci = utils_integer_rotl64(Eka, 3U);
+		Eme ^= De;
+		Co = utils_integer_rotl64(Eme, 45U);
+		Esi ^= Di;
+		Cu = utils_integer_rotl64(Esi, 61U);
+		Aga = Ca ^ ((~Ce) & Ci);
+		Age = Ce ^ ((~Ci) & Co);
+		Agi = Ci ^ ((~Co) & Cu);
+		Ago = Co ^ ((~Cu) & Ca);
+		Agu = Cu ^ ((~Ca) & Ce);
+		Ebe ^= De;
+		Ca = utils_integer_rotl64(Ebe, 1U);
+		Egi ^= Di;
+		Ce = utils_integer_rotl64(Egi, 6U);
+		Eko ^= Do;
+		Ci = utils_integer_rotl64(Eko, 25U);
+		Emu ^= Du;
+		Co = utils_integer_rotl64(Emu, 8U);
+		Esa ^= Da;
+		Cu = utils_integer_rotl64(Esa, 18U);
+		Aka = Ca ^ ((~Ce) & Ci);
+		Ake = Ce ^ ((~Ci) & Co);
+		Aki = Ci ^ ((~Co) & Cu);
+		Ako = Co ^ ((~Cu) & Ca);
+		Aku = Cu ^ ((~Ca) & Ce);
+		Ebu ^= Du;
+		Ca = utils_integer_rotl64(Ebu, 27U);
+		Ega ^= Da;
+		Ce = utils_integer_rotl64(Ega, 36U);
+		Eke ^= De;
+		Ci = utils_integer_rotl64(Eke, 10U);
+		Emi ^= Di;
+		Co = utils_integer_rotl64(Emi, 15U);
+		Eso ^= Do;
+		Cu = utils_integer_rotl64(Eso, 56U);
+		Ama = Ca ^ ((~Ce) & Ci);
+		Ame = Ce ^ ((~Ci) & Co);
+		Ami = Ci ^ ((~Co) & Cu);
+		Amo = Co ^ ((~Cu) & Ca);
+		Amu = Cu ^ ((~Ca) & Ce);
+		Ebi ^= Di;
+		Ca = utils_integer_rotl64(Ebi, 62U);
+		Ego ^= Do;
+		Ce = utils_integer_rotl64(Ego, 55U);
+		Eku ^= Du;
+		Ci = utils_integer_rotl64(Eku, 39U);
+		Ema ^= Da;
+		Co = utils_integer_rotl64(Ema, 41U);
+		Ese ^= De;
+		Cu = utils_integer_rotl64(Ese, 2U);
+		Asa = Ca ^ ((~Ce) & Ci);
+		Ase = Ce ^ ((~Ci) & Co);
+		Asi = Ci ^ ((~Co) & Cu);
+		Aso = Co ^ ((~Cu) & Ca);
+		Asu = Cu ^ ((~Ca) & Ce);
+
+		state[0U] = Aba;
+		state[1U] = Abe;
+		state[2U] = Abi;
+		state[3U] = Abo;
+		state[4U] = Abu;
+		state[5U] = Aga;
+		state[6U] = Age;
+		state[7U] = Agi;
+		state[8U] = Ago;
+		state[9U] = Agu;
+		state[10U] = Aka;
+		state[11U] = Ake;
+		state[12U] = Aki;
+		state[13U] = Ako;
+		state[14U] = Aku;
+		state[15U] = Ama;
+		state[16U] = Ame;
+		state[17U] = Ami;
+		state[18U] = Amo;
+		state[19U] = Amu;
+		state[20U] = Asa;
+		state[21U] = Ase;
+		state[22U] = Asi;
+		state[23U] = Aso;
+		state[24U] = Asu;
+	}
+}
+
 void hkds_keccak_permute(hkds_keccak_state* ctx, size_t rounds)
 {
 	HKDS_ASSERT(ctx != NULL);
@@ -1182,7 +3403,7 @@ void hkds_keccak_permute(hkds_keccak_state* ctx, size_t rounds)
 	if (ctx != NULL)
 	{
 #if defined(HKDS_KECCAK_UNROLLED_PERMUTATION)
-		hkds_keccak_permute_p1600u(ctx->state)
+		hkds_keccak_permute_p1600u(ctx->state);
 #else
 		hkds_keccak_permute_p1600c(ctx->state, rounds);
 #endif
@@ -1233,7 +3454,7 @@ void hkds_keccak_update(hkds_keccak_state* ctx, hkds_keccak_rate rate, const uin
 
 	if (ctx != NULL && message != NULL && msglen != 0U)
 	{
-		if (ctx->position != 0U && (ctx->position + msglen >= (size_t)rate))
+		if (ctx->position != 0U && (msglen >= (size_t)rate - ctx->position))
 		{
 			const size_t RMDLEN = rate - ctx->position;
 
@@ -1410,6 +3631,31 @@ void hkds_kmac_finalize(hkds_keccak_state* ctx, hkds_keccak_rate rate, uint8_t* 
 	hkds_keccak_finalize(ctx, rate, output, outlen, HKDS_KECCAK_KMAC_DOMAIN_ID, HKDS_KECCAK_PERMUTATION_ROUNDS);
 }
 
+void hkds_cshake_initialize(hkds_keccak_state* ctx, hkds_keccak_rate rate, const uint8_t* key, size_t keylen, const uint8_t* name, size_t namelen, const uint8_t* custom, size_t custlen)
+{
+	HKDS_ASSERT(ctx != NULL);
+	HKDS_ASSERT(key != NULL);
+
+	if (ctx != NULL && key != NULL)
+	{
+		hkds_keccak_initialize_state(ctx);
+		if (namelen == 0U && custlen == 0U)
+		{
+			hkds_keccak_absorb(ctx, rate, key, keylen, HKDS_KECCAK_SHAKE_DOMAIN_ID, HKDS_KECCAK_PERMUTATION_ROUNDS);
+		}
+		else
+		{
+			hkds_keccak_absorb_custom(ctx, rate, custom, custlen, name, namelen, HKDS_KECCAK_PERMUTATION_ROUNDS);
+			hkds_keccak_absorb(ctx, rate, key, keylen, HKDS_KECCAK_CSHAKE_DOMAIN_ID, HKDS_KECCAK_PERMUTATION_ROUNDS);
+		}
+	}
+}
+
+void hkds_cshake_squeezeblocks(hkds_keccak_state* ctx, hkds_keccak_rate rate, uint8_t* output, size_t nblocks)
+{
+	hkds_keccak_squeezeblocks(ctx, output, nblocks, rate, HKDS_KECCAK_PERMUTATION_ROUNDS);
+}
+
 void hkds_kmac_initialize(hkds_keccak_state* ctx, hkds_keccak_rate rate, const uint8_t* key, size_t keylen, const uint8_t* custom, size_t custlen)
 {
 	HKDS_ASSERT(ctx != NULL);
@@ -1457,10 +3703,10 @@ void hkds_keccakx4_absorb(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_rat
 		{
 			for (i = 0U; i < (size_t)rate / sizeof(uint64_t); ++i)
 			{
-				v0 = *(const uint64_t*)(inp0 + pos);
-				v1 = *(const uint64_t*)(inp1 + pos);
-				v2 = *(const uint64_t*)(inp2 + pos);
-				v3 = *(const uint64_t*)(inp3 + pos);
+				v0 = keccak_load64(inp0 + pos);
+				v1 = keccak_load64(inp1 + pos);
+				v2 = keccak_load64(inp2 + pos);
+				v3 = keccak_load64(inp3 + pos);
 
 				t = _mm256_set_epi64x(v3, v2, v1, v0);
 				state[i] = _mm256_xor_si256(state[i], t);
@@ -1477,10 +3723,10 @@ void hkds_keccakx4_absorb(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_rat
 		/* process remaining input */
 		while (inplen >= sizeof(uint64_t))
 		{
-			v0 = *(const uint64_t*)(inp0 + pos);
-			v1 = *(const uint64_t*)(inp1 + pos);
-			v2 = *(const uint64_t*)(inp2 + pos);
-			v3 = *(const uint64_t*)(inp3 + pos);
+			v0 = keccak_load64(inp0 + pos);
+			v1 = keccak_load64(inp1 + pos);
+			v2 = keccak_load64(inp2 + pos);
+			v3 = keccak_load64(inp3 + pos);
 
 			t = _mm256_set_epi64x(v3, v2, v1, v0);
 			state[i] = _mm256_xor_si256(state[i], t);
@@ -1559,9 +3805,6 @@ void hkds_keccakx4_squeezeblocks(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_kec
 
 #if defined(HKDS_SYSTEM_HAS_AVX512)
 
-#define _mm512_extract_epi64x(b, i) ( \
-        _mm_extract_epi64(_mm512_extracti64x2_epi64(b, i / 2), i % 2))
-
 void hkds_keccakx8_absorb(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_rate rate,
 	const uint8_t* inp0, const uint8_t* inp1, const uint8_t* inp2, const uint8_t* inp3,
 	const uint8_t* inp4, const uint8_t* inp5, const uint8_t* inp6, const uint8_t* inp7, size_t inplen, uint8_t domain)
@@ -1597,14 +3840,14 @@ void hkds_keccakx8_absorb(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_rat
 		{
 			for (i = 0U; i < (size_t)rate / sizeof(uint64_t); ++i)
 			{
-				v0 = *(const uint64_t*)(inp0 + pos);
-				v1 = *(const uint64_t*)(inp1 + pos);
-				v2 = *(const uint64_t*)(inp2 + pos);
-				v3 = *(const uint64_t*)(inp3 + pos);
-				v4 = *(const uint64_t*)(inp4 + pos);
-				v5 = *(const uint64_t*)(inp5 + pos);
-				v6 = *(const uint64_t*)(inp6 + pos);
-				v7 = *(const uint64_t*)(inp7 + pos);
+				v0 = keccak_load64(inp0 + pos);
+				v1 = keccak_load64(inp1 + pos);
+				v2 = keccak_load64(inp2 + pos);
+				v3 = keccak_load64(inp3 + pos);
+				v4 = keccak_load64(inp4 + pos);
+				v5 = keccak_load64(inp5 + pos);
+				v6 = keccak_load64(inp6 + pos);
+				v7 = keccak_load64(inp7 + pos);
 
 				t = _mm512_set_epi64(v7, v6, v5, v4, v3, v2, v1, v0);
 				state[i] = _mm512_xor_si512(state[i], t);
@@ -1621,14 +3864,14 @@ void hkds_keccakx8_absorb(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_rat
 		/* process remaining input */
 		while (inplen >= sizeof(uint64_t))
 		{
-			v0 = *(const uint64_t*)(inp0 + pos);
-			v1 = *(const uint64_t*)(inp1 + pos);
-			v2 = *(const uint64_t*)(inp2 + pos);
-			v3 = *(const uint64_t*)(inp3 + pos);
-			v4 = *(const uint64_t*)(inp4 + pos);
-			v5 = *(const uint64_t*)(inp5 + pos);
-			v6 = *(const uint64_t*)(inp6 + pos);
-			v7 = *(const uint64_t*)(inp7 + pos);
+			v0 = keccak_load64(inp0 + pos);
+			v1 = keccak_load64(inp1 + pos);
+			v2 = keccak_load64(inp2 + pos);
+			v3 = keccak_load64(inp3 + pos);
+			v4 = keccak_load64(inp4 + pos);
+			v5 = keccak_load64(inp5 + pos);
+			v6 = keccak_load64(inp6 + pos);
+			v7 = keccak_load64(inp7 + pos);
 
 			t = _mm512_set_epi64(v7, v6, v5, v4, v3, v2, v1, v0);
 			state[i] = _mm512_xor_si512(state[i], t);
@@ -1739,8 +3982,6 @@ void hkds_shake_128x4(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3
 	HKDS_ASSERT(out1 != NULL);
 	HKDS_ASSERT(out2 != NULL);
 	HKDS_ASSERT(out3 != NULL);
-	HKDS_ASSERT(inplen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX2)
 
@@ -1796,8 +4037,6 @@ void hkds_shake_256x4(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3
 	HKDS_ASSERT(out1 != NULL);
 	HKDS_ASSERT(out2 != NULL);
 	HKDS_ASSERT(out3 != NULL);
-	HKDS_ASSERT(inplen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX2)
 
@@ -1852,8 +4091,6 @@ void hkds_shake_512x4(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3
 	HKDS_ASSERT(out1 != NULL);
 	HKDS_ASSERT(out2 != NULL);
 	HKDS_ASSERT(out3 != NULL);
-	HKDS_ASSERT(inplen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX2)
 
@@ -1920,8 +4157,6 @@ void hkds_shake_128x8(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3
 	HKDS_ASSERT(out5 != NULL);
 	HKDS_ASSERT(out6 != NULL);
 	HKDS_ASSERT(out7 != NULL);
-	HKDS_ASSERT(inplen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX512)
 
@@ -2003,8 +4238,6 @@ void hkds_shake_256x8(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3
 	HKDS_ASSERT(out5 != NULL);
 	HKDS_ASSERT(out6 != NULL);
 	HKDS_ASSERT(out7 != NULL);
-	HKDS_ASSERT(inplen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX512)
 
@@ -2086,8 +4319,6 @@ void hkds_shake_512x8(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3
 	HKDS_ASSERT(out5 != NULL);
 	HKDS_ASSERT(out6 != NULL);
 	HKDS_ASSERT(out7 != NULL);
-	HKDS_ASSERT(inplen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX512)
 
@@ -2156,22 +4387,33 @@ static void kmacx4_fast_absorb(__m256i state[HKDS_KECCAK_STATE_SIZE], const uint
 	const uint8_t* inp2, const uint8_t* inp3, size_t inplen)
 {
 	__m256i t;
-	HKDS_ALIGN(32) uint64_t tmps[4U] = { 0U };
 	size_t pos;
 
 	pos = 0U;
 
 	for (size_t i = 0U; i < inplen / sizeof(uint64_t); ++i)
 	{
-		tmps[0U] = utils_integer_le8to64(inp0 + pos);
-		tmps[1U] = utils_integer_le8to64(inp1 + pos);
-		tmps[2U] = utils_integer_le8to64(inp2 + pos);
-		tmps[3U] = utils_integer_le8to64(inp3 + pos);
-
-		t = _mm256_loadu_si256((const __m256i*)tmps);
+		t = _mm256_set_epi64x(
+			(int64_t)utils_integer_le8to64(inp3 + pos),
+			(int64_t)utils_integer_le8to64(inp2 + pos),
+			(int64_t)utils_integer_le8to64(inp1 + pos),
+			(int64_t)utils_integer_le8to64(inp0 + pos));
 		state[i] = _mm256_xor_si256(state[i], t);
-		pos += 8U;
+		pos += sizeof(uint64_t);
 	}
+}
+
+static void kmacx4_absorb_pad(__m256i state[HKDS_KECCAK_STATE_SIZE], uint8_t pad[4U][HKDS_KECCAK_STATE_BYTE_SIZE], size_t length)
+{
+	const size_t aligned_length = (length + sizeof(uint64_t) - 1U) & ~(sizeof(uint64_t) - 1U);
+
+	/* Only the last partial word is read beyond the encoded input. */
+	for (size_t i = 0U; i < 4U; ++i)
+	{
+		utils_memory_clear(pad[i] + length, aligned_length - length);
+	}
+	kmacx4_fast_absorb(state, pad[0U], pad[1U], pad[2U], pad[3U], aligned_length);
+	hkds_keccak_permute_p4x1600(state, HKDS_KECCAK_PERMUTATION_ROUNDS);
 }
 
 static void kmacx4_customize(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_rate rate,
@@ -2215,15 +4457,10 @@ static void kmacx4_customize(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_
 		++oft;
 	}
 
-	kmacx4_fast_absorb(state, pad[0U], pad[1U], pad[2U], pad[3U], oft + (sizeof(uint64_t) - oft % sizeof(uint64_t)));
-	hkds_keccak_permute_p4x1600(state, HKDS_KECCAK_PERMUTATION_ROUNDS);
+	kmacx4_absorb_pad(state, pad, oft);
 
 	/* stage 2: key */
 
-	utils_memory_clear(pad[0U], oft);
-	utils_memory_clear(pad[1U], oft);
-	utils_memory_clear(pad[2U], oft);
-	utils_memory_clear(pad[3U], oft);
 
 	oft = keccak_left_encode(pad[0U], (size_t)rate);
 	oft += keccak_left_encode((pad[0U] + oft), keylen * 8U);
@@ -2247,13 +4484,8 @@ static void kmacx4_customize(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_
 		++oft;
 	}
 
-	utils_memory_clear((pad[0U] + oft), (size_t)rate - oft);
-	utils_memory_clear((pad[1U] + oft), (size_t)rate - oft);
-	utils_memory_clear((pad[2U] + oft), (size_t)rate - oft);
-	utils_memory_clear((pad[3U] + oft), (size_t)rate - oft);
 
-	kmacx4_fast_absorb(state, pad[0U], pad[1U], pad[2U], pad[3U], oft + (sizeof(uint64_t) - oft % sizeof(uint64_t)));
-	hkds_keccak_permute_p4x1600(state, HKDS_KECCAK_PERMUTATION_ROUNDS);
+	kmacx4_absorb_pad(state, pad, oft);
 }
 
 static void kmacx4_finalize(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_rate rate,
@@ -2265,6 +4497,8 @@ static void kmacx4_finalize(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_r
 	HKDS_ALIGN(32) uint8_t pad[4U][HKDS_KECCAK_STATE_BYTE_SIZE] = { 0U };
 	const size_t BLKCNT = outlen / (size_t)rate;
 	size_t bitlen;
+	size_t encoded_offset;
+	size_t available;
 	size_t i;
 	size_t pos;
 
@@ -2288,15 +4522,27 @@ static void kmacx4_finalize(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_r
 
 	pos = msglen;
 	bitlen = keccak_right_encode(buf, outlen * 8U);
+	encoded_offset = 0U;
 
 	if (pos + bitlen >= (size_t)rate)
 	{
+		available = (size_t)rate - pos;
+		utils_memory_copy(pad[0U] + pos, buf, available);
+		utils_memory_copy(pad[1U] + pos, buf, available);
+		utils_memory_copy(pad[2U] + pos, buf, available);
+		utils_memory_copy(pad[3U] + pos, buf, available);
 		kmacx4_fast_absorb(state, pad[0U], pad[1U], pad[2U], pad[3U], (size_t)rate);
 		hkds_keccak_permute_p4x1600(state, HKDS_KECCAK_PERMUTATION_ROUNDS);
+		utils_memory_clear(pad[0U], (size_t)rate);
+		utils_memory_clear(pad[1U], (size_t)rate);
+		utils_memory_clear(pad[2U], (size_t)rate);
+		utils_memory_clear(pad[3U], (size_t)rate);
+		encoded_offset = available;
+		bitlen -= available;
 		pos = 0U;
 	}
 
-	utils_memory_copy((pad[0U] + pos), buf, bitlen);
+	utils_memory_copy((pad[0U] + pos), buf + encoded_offset, bitlen);
 	pad[0U][pos + bitlen] = HKDS_KECCAK_KMAC_DOMAIN_ID;
 	pad[0U][rate - 1U] |= 128U;
 	utils_memory_copy((pad[1U] + pos), (pad[0U] + pos), (size_t)rate - pos);
@@ -2305,7 +4551,7 @@ static void kmacx4_finalize(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_r
 
 	kmacx4_fast_absorb(state, pad[0U], pad[1U], pad[2U], pad[3U], (size_t)rate);
 
-	if (outlen > (size_t)rate)
+	if (outlen >= (size_t)rate)
 	{
 		hkds_keccakx4_squeezeblocks(state, rate, out0, out1, out2, out3, BLKCNT);
 
@@ -2349,9 +4595,6 @@ void hkds_kmac_128x4(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3,
 	HKDS_ASSERT(out1 != NULL);
 	HKDS_ASSERT(out2 != NULL);
 	HKDS_ASSERT(out3 != NULL);
-	HKDS_ASSERT(keylen != 0U);
-	HKDS_ASSERT(msglen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX2)
 
@@ -2388,9 +4631,6 @@ void hkds_kmac_256x4(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3,
 	HKDS_ASSERT(out1 != NULL);
 	HKDS_ASSERT(out2 != NULL);
 	HKDS_ASSERT(out3 != NULL);
-	HKDS_ASSERT(keylen != 0U);
-	HKDS_ASSERT(msglen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX2)
 
@@ -2427,9 +4667,6 @@ void hkds_kmac_512x4(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3,
 	HKDS_ASSERT(out1 != NULL);
 	HKDS_ASSERT(out2 != NULL);
 	HKDS_ASSERT(out3 != NULL);
-	HKDS_ASSERT(keylen != 0U);
-	HKDS_ASSERT(msglen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX2)
 
@@ -2479,6 +4716,19 @@ static void kmacx8_fast_absorb(__m512i state[HKDS_KECCAK_STATE_SIZE],
 		state[i] = _mm512_xor_si512(state[i], t);
 		pos += 8;
 	}
+}
+
+static void kmacx8_absorb_pad(__m512i state[HKDS_KECCAK_STATE_SIZE], uint8_t pad[8U][HKDS_KECCAK_STATE_BYTE_SIZE], size_t length)
+{
+	const size_t aligned_length = (length + sizeof(uint64_t) - 1U) & ~(sizeof(uint64_t) - 1U);
+
+	/* Only the last partial word is read beyond the encoded input. */
+	for (size_t i = 0U; i < 8U; ++i)
+	{
+		utils_memory_clear(pad[i] + length, aligned_length - length);
+	}
+	kmacx8_fast_absorb(state, pad[0U], pad[1U], pad[2U], pad[3U], pad[4U], pad[5U], pad[6U], pad[7U], aligned_length);
+	hkds_keccak_permute_p8x1600(state, HKDS_KECCAK_PERMUTATION_ROUNDS);
 }
 
 static void kmacx8_customize(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_rate rate,
@@ -2532,19 +4782,10 @@ static void kmacx8_customize(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_
 		++oft;
 	}
 
-	kmacx8_fast_absorb(state, pad[0U], pad[1U], pad[2U], pad[3U], pad[4U], pad[5U], pad[6U], pad[7U], oft + (sizeof(uint64_t) - oft % sizeof(uint64_t)));
-	hkds_keccak_permute_p8x1600(state, HKDS_KECCAK_PERMUTATION_ROUNDS);
+	kmacx8_absorb_pad(state, pad, oft);
 
 	/* stage 2: key */
 
-	utils_memory_clear(pad[0U], oft);
-	utils_memory_clear(pad[1U], oft);
-	utils_memory_clear(pad[2U], oft);
-	utils_memory_clear(pad[3U], oft);
-	utils_memory_clear(pad[4U], oft);
-	utils_memory_clear(pad[5U], oft);
-	utils_memory_clear(pad[6U], oft);
-	utils_memory_clear(pad[7U], oft);
 
 	oft = keccak_left_encode(pad[0U], rate);
 	oft += keccak_left_encode((pad[0U] + oft), keylen * 8);
@@ -2576,8 +4817,7 @@ static void kmacx8_customize(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_
 		++oft;
 	}
 
-	kmacx8_fast_absorb(state, pad[0U], pad[1U], pad[2U], pad[3U], pad[4U], pad[5U], pad[6U], pad[7U], oft + (sizeof(uint64_t) - oft % sizeof(uint64_t)));
-	hkds_keccak_permute_p8x1600(state, HKDS_KECCAK_PERMUTATION_ROUNDS);
+	kmacx8_absorb_pad(state, pad, oft);
 }
 
 static void kmacx8_finalize(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_rate rate,
@@ -2591,6 +4831,8 @@ static void kmacx8_finalize(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_r
 	HKDS_ALIGN(64) uint8_t pad[8U][HKDS_KECCAK_STATE_BYTE_SIZE] = { 0U };
 	const size_t BLKCNT = outlen / (size_t)rate;
 	size_t bitlen;
+	size_t encoded_offset;
+	size_t available;
 	size_t i;
 	size_t pos;
 
@@ -2620,15 +4862,35 @@ static void kmacx8_finalize(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_r
 
 	pos = msglen;
 	bitlen = keccak_right_encode(buf, outlen * 8U);
+	encoded_offset = 0U;
 
 	if (pos + bitlen >= (size_t)rate)
 	{
+		available = (size_t)rate - pos;
+		utils_memory_copy(pad[0U] + pos, buf, available);
+		utils_memory_copy(pad[1U] + pos, buf, available);
+		utils_memory_copy(pad[2U] + pos, buf, available);
+		utils_memory_copy(pad[3U] + pos, buf, available);
+		utils_memory_copy(pad[4U] + pos, buf, available);
+		utils_memory_copy(pad[5U] + pos, buf, available);
+		utils_memory_copy(pad[6U] + pos, buf, available);
+		utils_memory_copy(pad[7U] + pos, buf, available);
 		kmacx8_fast_absorb(state, pad[0U], pad[1U], pad[2U], pad[3U], pad[4U], pad[5U], pad[6U], pad[7U], (size_t)rate);
 		hkds_keccak_permute_p8x1600(state, HKDS_KECCAK_PERMUTATION_ROUNDS);
+		utils_memory_clear(pad[0U], (size_t)rate);
+		utils_memory_clear(pad[1U], (size_t)rate);
+		utils_memory_clear(pad[2U], (size_t)rate);
+		utils_memory_clear(pad[3U], (size_t)rate);
+		utils_memory_clear(pad[4U], (size_t)rate);
+		utils_memory_clear(pad[5U], (size_t)rate);
+		utils_memory_clear(pad[6U], (size_t)rate);
+		utils_memory_clear(pad[7U], (size_t)rate);
+		encoded_offset = available;
+		bitlen -= available;
 		pos = 0U;
 	}
 
-	utils_memory_copy((pad[0U] + pos), buf, bitlen);
+	utils_memory_copy((pad[0U] + pos), buf + encoded_offset, bitlen);
 	pad[0U][pos + bitlen] = HKDS_KECCAK_KMAC_DOMAIN_ID;
 	pad[0U][rate - 1U] |= 128U;
 
@@ -2642,7 +4904,7 @@ static void kmacx8_finalize(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_r
 
 	kmacx8_fast_absorb(state, pad[0U], pad[1U], pad[2U], pad[3U], pad[4U], pad[5U], pad[6U], pad[7U], (size_t)rate);
 
-	if (outlen > (size_t)rate)
+	if (outlen >= (size_t)rate)
 	{
 		hkds_keccakx8_squeezeblocks(state, rate, out0, out1, out2, out3, out4, out5, out6, out7, BLKCNT);
 
@@ -2710,9 +4972,6 @@ void hkds_kmac_128x8(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3,
 	HKDS_ASSERT(out5 != NULL);
 	HKDS_ASSERT(out6 != NULL);
 	HKDS_ASSERT(out7 != NULL);
-	HKDS_ASSERT(keylen != 0U);
-	HKDS_ASSERT(msglen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX512)
 
@@ -2778,9 +5037,6 @@ void hkds_kmac_256x8(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3,
 	HKDS_ASSERT(out5 != NULL);
 	HKDS_ASSERT(out6 != NULL);
 	HKDS_ASSERT(out7 != NULL);
-	HKDS_ASSERT(keylen != 0U);
-	HKDS_ASSERT(msglen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX512)
 
@@ -2846,9 +5102,6 @@ void hkds_kmac_512x8(uint8_t* out0, uint8_t* out1, uint8_t* out2, uint8_t* out3,
 	HKDS_ASSERT(out5 != NULL);
 	HKDS_ASSERT(out6 != NULL);
 	HKDS_ASSERT(out7 != NULL);
-	HKDS_ASSERT(keylen != 0U);
-	HKDS_ASSERT(msglen != 0U);
-	HKDS_ASSERT(outlen != 0U);
 
 #if defined(HKDS_SYSTEM_HAS_AVX512)
 

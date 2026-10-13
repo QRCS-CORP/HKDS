@@ -1066,7 +1066,7 @@ static bool kmac256x8_equality(void)
 {
 	uint8_t cst[8U][32U] = { 0U };
 	uint8_t key[8U][34U] = { 0U };
-	uint8_t msg[8U][25U6] = { 0U };
+	uint8_t msg[8U][256U] = { 0U };
 	uint8_t otp[8U][32U] = { 0U };
 	uint8_t exp[8U][32U] = { 0U };
 	size_t i;

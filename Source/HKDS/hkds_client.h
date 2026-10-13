@@ -92,13 +92,15 @@
  * - \c tkc: The Transaction Key Cache, an array of keys (each of size \c HKDS_MESSAGE_SIZE) used for message encryption
  *   and authentication. The total number of keys is defined by \c HKDS_CACHE_SIZE.
  * - \c cache_empty: A boolean flag indicating whether the key cache has been exhausted.
+ * - \c ktc_exhausted: A boolean flag indicating whether the key counter has exceeded its maximum value.
  */
 HKDS_EXPORT_API typedef struct
 {
-    uint8_t edk[HKDS_EDK_SIZE];
-    uint8_t ksn[HKDS_KSN_SIZE];
-    uint8_t tkc[HKDS_CACHE_SIZE][HKDS_MESSAGE_SIZE];
-    bool cache_empty;
+	uint8_t edk[HKDS_EDK_SIZE];
+	uint8_t ksn[HKDS_KSN_SIZE];
+	uint8_t tkc[HKDS_CACHE_SIZE][HKDS_MESSAGE_SIZE];
+	bool cache_empty;
+	bool ktc_exhausted;
 } hkds_client_state;
 
 /**
@@ -182,9 +184,18 @@ HKDS_EXPORT_API bool hkds_client_encrypt_authenticate_message(hkds_client_state*
  * Upon completion, the client's cache-empty flag is set to false, indicating that valid keys are available for encryption.
  *
  * \param state [in/out] Pointer to the HKDS client state structure.
- * \param token [in] Pointer to the secret token key array used in generating the key cache.
+ * \param token [in/out] Pointer to the secret token key array used in generating the key cache.
  */
-HKDS_EXPORT_API void hkds_client_generate_cache(hkds_client_state* state, const uint8_t* token);
+HKDS_EXPORT_API void hkds_client_generate_cache(hkds_client_state* state, uint8_t* token);
+
+/**
+ * \brief Determine whether the client transaction counter has been exhausted.
+ *
+ * \param state [in] Pointer to the HKDS client state.
+ *
+ * \return Returns true if all transaction-counter values have been consumed.
+ */
+HKDS_EXPORT_API bool hkds_client_is_exhausted(const hkds_client_state* state);
 
 /**
  * \brief Initialize the HKDS client state.
@@ -203,6 +214,5 @@ HKDS_EXPORT_API void hkds_client_generate_cache(hkds_client_state* state, const 
  * \param did [in] Pointer to the device's unique identity string array.
  */
 HKDS_EXPORT_API void hkds_client_initialize_state(hkds_client_state* state, const uint8_t* edk, const uint8_t* did);
-
 
 #endif

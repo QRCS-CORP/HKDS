@@ -121,7 +121,7 @@ HKDS_EXPORT_API void hkds_server_decrypt_message(hkds_server_state* state, const
  * This function uses KMAC to verify the integrity of an encrypted client message before decrypting it. An optional
  * data array (e.g., the originating client's IP address) can be incorporated into the MAC computation. If the MAC
  * verification succeeds, the ciphertext is decrypted (by XORing with the transaction key) to recover the plaintext.
- * On failure, the plaintext is zeroed.
+ * Authenticated processing is rejected when the KSN does not identify a complete two-key window within the current cache epoch.
  *
  * \param state [in,out] Pointer to the HKDS server state.
  * \param ciphertext [in] Pointer to the encrypted message array (which includes an appended MAC tag).
@@ -224,7 +224,8 @@ HKDS_EXPORT_API void hkds_server_decrypt_message_x8(hkds_server_x8_state* state,
  *
  * \details
  * This function uses KMAC to verify the integrity of 8 client messages in parallel. If the MAC check succeeds,
- * each ciphertext is decrypted and marked as valid; otherwise, the output is zeroed.
+ * each ciphertext is decrypted and marked as valid. A lane is rejected when its KSN does not identify a complete
+ * two-key window within the current cache epoch. The associated-data length must not exceed HKDS_MESSAGE_SIZE.
  *
  * \param state [in,out] Pointer to the HKDS x8 server state.
  * \param ciphertext [in] A 2D array of 8 encrypted messages (with appended MAC tags).

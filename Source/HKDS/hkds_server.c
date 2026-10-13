@@ -5,13 +5,31 @@
 #	include <omp.h>
 #endif
 
+static bool hkds_server_validate_auth_window(const uint8_t* ksn)
+{
+	uint32_t ktc;
+	size_t index;
+	bool res;
+
+	res = false;
+
+	if (ksn != NULL)
+	{
+		ktc = utils_integer_be8to32(ksn + HKDS_DID_SIZE);
+		index = (size_t)(ktc % HKDS_CACHE_SIZE);
+		res = (bool)(ktc < 0xFFFFFFFFU && (index + 1U) < HKDS_CACHE_SIZE);
+	}
+
+	return res;
+}
+
 static void hkds_server_generate_token(const uint8_t* stk, const uint8_t* ctok, uint8_t* token)
 {
 	uint8_t tkey[HKDS_CTOK_SIZE + HKDS_STK_SIZE] = { 0U };
 
 	/* combine the custom token string and the token key */
 	utils_memory_copy(tkey, ctok, HKDS_CTOK_SIZE);
-	utils_memory_copy(((uint8_t*)tkey + HKDS_CTOK_SIZE), stk, HKDS_STK_SIZE);
+	utils_memory_copy(tkey + HKDS_CTOK_SIZE, stk, HKDS_STK_SIZE);
 
 	/* hash to generate the token */
 #if defined(HKDS_SHAKE_128)
@@ -21,6 +39,8 @@ static void hkds_server_generate_token(const uint8_t* stk, const uint8_t* ctok, 
 #else
 	hkds_shake512_compute(token, HKDS_STK_SIZE, tkey, sizeof(tkey));
 #endif
+
+	utils_memory_secure_erase(tkey, sizeof(tkey));
 }
 
 static void hkds_server_get_ctok(hkds_server_state* state, uint8_t* ctok)
@@ -52,13 +72,14 @@ static void hkds_server_generate_transaction_key(hkds_server_state* state, uint8
 	uint8_t skey[((((HKDS_CACHE_SIZE + 1U) * HKDS_MESSAGE_SIZE) + HKDS_PRF_RATE - 1U) / HKDS_PRF_RATE) * HKDS_PRF_RATE] = { 0U };
 	uint8_t tok[HKDS_STK_SIZE] = { 0U };
 	uint8_t tmpk[HKDS_STK_SIZE + HKDS_EDK_SIZE] = { 0U };
+	hkds_keccak_state ks;
 	size_t nblocks;
 	uint32_t index;
 
-	/* get the key counter mod the cache size from the ksn */
-	index = utils_integer_be8to32(((uint8_t*)state->ksn + HKDS_DID_SIZE)) % HKDS_CACHE_SIZE;
+	/* get the key counter mod the cache size from the KSN */
+	index = utils_integer_be8to32(state->ksn + HKDS_DID_SIZE) % HKDS_CACHE_SIZE;
 
-	/* copy the device id from the ksn */
+	/* copy the device id from the KSN */
 	utils_memory_copy(did, state->ksn, HKDS_DID_SIZE);
 
 	/* generate the device key */
@@ -67,36 +88,44 @@ static void hkds_server_generate_transaction_key(hkds_server_state* state, uint8
 	/* generate the custom token string */
 	hkds_server_get_ctok(state, ctok);
 
-	/* generate the device token from the base token and customization string */
+	/* generate the device token */
 	hkds_server_generate_token(state->mdk->stk, ctok, tok);
 
-	/* copy token and edk to PRF key */
+	/* copy token and EDK to PRF key */
 	utils_memory_copy(tmpk, tok, HKDS_STK_SIZE);
-	utils_memory_copy(((uint8_t*)tmpk + HKDS_STK_SIZE), edk, HKDS_EDK_SIZE);
+	utils_memory_copy(tmpk + HKDS_STK_SIZE, edk, HKDS_EDK_SIZE);
 
-	hkds_keccak_state ks;
-	utils_memory_clear((uint8_t*)ks.state, HKDS_KECCAK_STATE_SIZE * sizeof(uint64_t));
+	hkds_keccak_initialize_state(&ks);
 
-	/* generate the minimum number of blocks, and return the transaction key */
+	/* generate only enough XOF output to reach the requested key window */
 #if defined(HKDS_SHAKE_128)
 	nblocks = ((index * HKDS_MESSAGE_SIZE) + tkeylen) / HKDS_KECCAK_128_RATE;
 	nblocks = (nblocks * HKDS_KECCAK_128_RATE) < ((index * HKDS_MESSAGE_SIZE) + tkeylen) ? nblocks + 1U : nblocks;
+
 	hkds_shake_initialize(&ks, hkds_keccak_rate_128, tmpk, sizeof(tmpk));
 	hkds_shake_squeezeblocks(&ks, hkds_keccak_rate_128, skey, nblocks);
 #elif defined(HKDS_SHAKE_256)
 	nblocks = (((size_t)index * HKDS_MESSAGE_SIZE) + tkeylen) / HKDS_KECCAK_256_RATE;
 	nblocks = (nblocks * HKDS_KECCAK_256_RATE) < (((size_t)index * HKDS_MESSAGE_SIZE) + tkeylen) ? nblocks + 1U : nblocks;
+
 	hkds_shake_initialize(&ks, hkds_keccak_rate_256, tmpk, sizeof(tmpk));
 	hkds_shake_squeezeblocks(&ks, hkds_keccak_rate_256, skey, nblocks);
 #else
 	nblocks = (((size_t)index * HKDS_MESSAGE_SIZE) + tkeylen) / HKDS_KECCAK_512_RATE;
 	nblocks = (nblocks * HKDS_KECCAK_512_RATE) < (((size_t)index * HKDS_MESSAGE_SIZE) + tkeylen) ? nblocks + 1U : nblocks;
+
 	hkds_shake_initialize(&ks, hkds_keccak_rate_512, tmpk, sizeof(tmpk));
 	hkds_shake_squeezeblocks(&ks, hkds_keccak_rate_512, skey, nblocks);
 #endif
 
-	/* copy the cache key to the transaction key */
-	utils_memory_copy(tkey, ((uint8_t*)skey + ((size_t)index * HKDS_MESSAGE_SIZE)), tkeylen);
+	utils_memory_copy(tkey, skey + ((size_t)index * HKDS_MESSAGE_SIZE), tkeylen);
+
+	/* destroy all reconstructed secret material except the requested output */
+	hkds_keccak_dispose(&ks);
+	utils_memory_secure_erase(edk, sizeof(edk));
+	utils_memory_secure_erase(skey, sizeof(skey));
+	utils_memory_secure_erase(tok, sizeof(tok));
+	utils_memory_secure_erase(tmpk, sizeof(tmpk));
 }
 
 void hkds_server_decrypt_message(hkds_server_state* state, const uint8_t* ciphertext, uint8_t* plaintext)
@@ -130,10 +159,15 @@ bool hkds_server_decrypt_verify_message(hkds_server_state* state, const uint8_t*
 
 	if (state != NULL && ciphertext != NULL && data != NULL && plaintext != NULL)
 	{
-		/* derive the transaction key  */
+		/* authenticated processing requires two keys from the same cache epoch */
+		if (hkds_server_validate_auth_window(state->ksn) == false)
+		{
+			return false;
+		}
+
+		/* derive encryption and MAC transaction keys */
 		hkds_server_generate_transaction_key(state, dkey, sizeof(dkey));
 
-		/* generate the MAC code for the cipher-text received */
 #if defined(HKDS_SHAKE_128)
 		hkds_kmac128_compute(code, sizeof(code), ciphertext, HKDS_MESSAGE_SIZE, dkey + HKDS_MESSAGE_SIZE, HKDS_MESSAGE_SIZE, data, datalen);
 #elif defined(HKDS_SHAKE_256)
@@ -142,10 +176,8 @@ bool hkds_server_decrypt_verify_message(hkds_server_state* state, const uint8_t*
 		hkds_kmac512_compute(code, sizeof(code), ciphertext, HKDS_MESSAGE_SIZE, dkey + HKDS_MESSAGE_SIZE, HKDS_MESSAGE_SIZE, data, datalen);
 #endif
 
-		/* compare the MAC generated with the one appended to the message */
-		if (utils_integer_verify(code, (ciphertext + HKDS_MESSAGE_SIZE), HKDS_TAG_SIZE) == 0)
+		if (utils_integer_verify(code, ciphertext + HKDS_MESSAGE_SIZE, HKDS_TAG_SIZE) == 0)
 		{
-			/* if the MAC check succeeds, decrypt the message */
 			for (size_t i = 0U; i < HKDS_MESSAGE_SIZE; ++i)
 			{
 				plaintext[i] = (uint8_t)(ciphertext[i] ^ dkey[i]);
@@ -154,6 +186,9 @@ bool hkds_server_decrypt_verify_message(hkds_server_state* state, const uint8_t*
 			res = true;
 		}
 	}
+
+	utils_memory_secure_erase(dkey, sizeof(dkey));
+	utils_memory_secure_erase(code, sizeof(code));
 
 	return res;
 }
@@ -168,11 +203,9 @@ void hkds_server_generate_edk(const uint8_t* bdk, const uint8_t* did, uint8_t* e
 
 	if (bdk != NULL && did != NULL && edk != NULL)
 	{
-		/* copy the did and bdk to the key */
 		utils_memory_copy(dkey, did, HKDS_DID_SIZE);
-		utils_memory_copy(((uint8_t*)dkey + HKDS_DID_SIZE), bdk, HKDS_BDK_SIZE);
+		utils_memory_copy(dkey + HKDS_DID_SIZE, bdk, HKDS_BDK_SIZE);
 
-		/* hash key to generate edk */
 #if defined(HKDS_SHAKE_128)
 		hkds_shake128_compute(edk, HKDS_EDK_SIZE, dkey, sizeof(dkey));
 #elif defined(HKDS_SHAKE_256)
@@ -181,13 +214,15 @@ void hkds_server_generate_edk(const uint8_t* bdk, const uint8_t* did, uint8_t* e
 		hkds_shake512_compute(edk, HKDS_EDK_SIZE, dkey, sizeof(dkey));
 #endif
 	}
+
+	utils_memory_secure_erase(dkey, sizeof(dkey));
 }
 
 void hkds_server_encrypt_token(hkds_server_state* state, uint8_t* etok)
 {
 	HKDS_ASSERT(state != NULL);
 	HKDS_ASSERT(etok != NULL);
-	
+
 	uint8_t ctok[HKDS_CTOK_SIZE] = { 0U };
 	uint8_t did[HKDS_DID_SIZE] = { 0U };
 	uint8_t edk[HKDS_EDK_SIZE] = { 0U };
@@ -197,23 +232,18 @@ void hkds_server_encrypt_token(hkds_server_state* state, uint8_t* etok)
 
 	if (state != NULL && etok != NULL)
 	{
-		/* copy the device id from the ksn */
 		utils_memory_copy(did, state->ksn, HKDS_DID_SIZE);
 
-		/* generate the embedded device key */
 		hkds_server_generate_edk(state->mdk->bdk, did, edk);
 
-		/* generate the custom token string */
 		hkds_server_get_ctok(state, ctok);
 
-		/* generate the device token from the base token and customization string */
 		hkds_server_generate_token(state->mdk->stk, ctok, tok);
 
-		/* copy ctok and edk to PRF key */
+		/* construct CTOK || EDK for the token pad */
 		utils_memory_copy(tmpk, ctok, HKDS_CTOK_SIZE);
-		utils_memory_copy(((uint8_t*)tmpk + HKDS_CTOK_SIZE), edk, HKDS_EDK_SIZE);
+		utils_memory_copy(tmpk + HKDS_CTOK_SIZE, edk, HKDS_EDK_SIZE);
 
-		/* initialize shake with the ctok and edk, and generate the encryption key */
 #if defined(HKDS_SHAKE_128)
 		hkds_shake128_compute(etok, HKDS_STK_SIZE, tmpk, sizeof(tmpk));
 #elif defined(HKDS_SHAKE_256)
@@ -222,13 +252,10 @@ void hkds_server_encrypt_token(hkds_server_state* state, uint8_t* etok)
 		hkds_shake512_compute(etok, HKDS_STK_SIZE, tmpk, sizeof(tmpk));
 #endif
 
-		/* encrypt the token */
 		utils_memory_xor(etok, tok, HKDS_STK_SIZE);
 
-		/* get the token mac key string */
 		hkds_server_get_tms(state->ksn, tms);
 
-		/* M(tok, etok, tms) = kmac(m, k, c) */
 #if defined(HKDS_SHAKE_128)
 		hkds_kmac128_compute(etok + HKDS_STK_SIZE, HKDS_TAG_SIZE, etok, HKDS_STK_SIZE, edk, HKDS_EDK_SIZE, tms, HKDS_TMS_SIZE);
 #elif defined(HKDS_SHAKE_256)
@@ -237,6 +264,10 @@ void hkds_server_encrypt_token(hkds_server_state* state, uint8_t* etok)
 		hkds_kmac512_compute(etok + HKDS_STK_SIZE, HKDS_TAG_SIZE, etok, HKDS_STK_SIZE, edk, HKDS_EDK_SIZE, tms, HKDS_TMS_SIZE);
 #endif
 	}
+
+	utils_memory_secure_erase(edk, sizeof(edk));
+	utils_memory_secure_erase(tmpk, sizeof(tmpk));
+	utils_memory_secure_erase(tok, sizeof(tok));
 }
 
 bool hkds_server_generate_mdk(bool (*rng_generate)(uint8_t*, size_t), hkds_master_key* mdk, const uint8_t* kid)
@@ -255,11 +286,15 @@ bool hkds_server_generate_mdk(bool (*rng_generate)(uint8_t*, size_t), hkds_maste
 		if (rng_generate(tmpr, sizeof(tmpr)) == true)
 		{
 			utils_memory_copy(mdk->bdk, tmpr, HKDS_BDK_SIZE);
-			utils_memory_copy(mdk->stk, ((uint8_t*)tmpr + HKDS_BDK_SIZE), HKDS_STK_SIZE);
+			utils_memory_copy(mdk->stk, tmpr + HKDS_BDK_SIZE, HKDS_STK_SIZE);
 			utils_memory_copy(mdk->kid, kid, HKDS_KID_SIZE);
+
 			res = true;
 		}
 	}
+
+	/* tmpr contains both server root keys */
+	utils_memory_secure_erase(tmpr, sizeof(tmpr));
 
 	return res;
 }
@@ -532,6 +567,17 @@ void hkds_server_decrypt_verify_message_x8(hkds_server_x8_state* state,
 
 	if (state != NULL && ciphertext != NULL && data != NULL && plaintext != NULL && valid != NULL)
 	{
+		/* each x8 AAD lane is a fixed HKDS_MESSAGE_SIZE buffer */
+		if (datalen > HKDS_MESSAGE_SIZE)
+		{
+			for (size_t i = 0U; i < HKDS_CACHX8_DEPTH; ++i)
+			{
+				valid[i] = false;
+			}
+
+			return;
+		}
+
 		/* derive the transaction key  */
 		hkds_server_generate_transaction_authkey_x8(state, dkey);
 
@@ -567,7 +613,8 @@ void hkds_server_decrypt_verify_message_x8(hkds_server_x8_state* state,
 		{
 			valid[i] = false;
 
-			if (utils_integer_verify(code[i], ((const uint8_t*)ciphertext[i] + HKDS_MESSAGE_SIZE), HKDS_TAG_SIZE) == 0)
+			if (hkds_server_validate_auth_window(state->ksn[i]) == true &&
+				utils_integer_verify(code[i], ((const uint8_t*)ciphertext[i] + HKDS_MESSAGE_SIZE), HKDS_TAG_SIZE) == 0)
 			{
 				/* if the MAC check succeeds, decrypt the message */
 				utils_memory_copy(plaintext[i], ciphertext[i], HKDS_MESSAGE_SIZE);

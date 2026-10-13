@@ -269,6 +269,12 @@
 
 /* common */
 
+/* Parallel SHAKE/KMAC contracts match the scalar functions: message and output
+ * lengths may be zero, and I/O buffers need only byte alignment. Non-null
+ * message, key and output pointers are retained even for empty buffers.
+ * Customization pointers may be null when their length is zero. All lanes
+ * share each supplied length; input and output lengths may differ. */
+
 /*!
 * \struct hkds_keccak_state
 * \brief The Keccak state array; state array must be initialized by the caller
@@ -354,6 +360,10 @@ HKDS_EXPORT_API void hkds_keccak_squeezeblocks(hkds_keccak_state* ctx, uint8_t* 
 *
 * \param ctx: [struct] A reference to the Keccak state; must be initialized
 */
+HKDS_EXPORT_API void hkds_cshake_initialize(hkds_keccak_state* ctx, hkds_keccak_rate rate, const uint8_t* key, size_t keylen, const uint8_t* name, size_t namelen, const uint8_t* custom, size_t custlen);
+HKDS_EXPORT_API void hkds_cshake_squeezeblocks(hkds_keccak_state* ctx, hkds_keccak_rate rate, uint8_t* output, size_t nblocks);
+HKDS_EXPORT_API void hkds_keccak_absorb_custom(hkds_keccak_state* ctx, hkds_keccak_rate rate, const uint8_t* custom, size_t custlen, const uint8_t* name, size_t namelen, size_t rounds);
+HKDS_EXPORT_API void hkds_keccak_absorb_key_custom(hkds_keccak_state* ctx, hkds_keccak_rate rate, const uint8_t* key, size_t keylen, const uint8_t* custom, size_t custlen, const uint8_t* name, size_t namelen, size_t rounds);
 HKDS_EXPORT_API void hkds_keccak_initialize_state(hkds_keccak_state* ctx);
 
 /**
@@ -553,7 +563,7 @@ void hkds_keccakx4_absorb(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_rat
 /**
 * \brief Squeeze 4 Keccak instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
 * This function requires the AVX2 instruction set.
 *
 * \param state: The Keccak state array
@@ -576,8 +586,8 @@ void hkds_keccakx4_squeezeblocks(__m256i state[HKDS_KECCAK_STATE_SIZE], hkds_kec
 /**
 * \brief Absorb 4 Keccak instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX2 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* This function requires the AVX512 instruction set.
 *
 * \param state: The Keccak state array
 * \param rate: The shake rate
@@ -599,8 +609,8 @@ void hkds_keccakx8_absorb(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_keccak_rat
 /**
 * \brief Squeeze 4 Keccak instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX2 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* This function requires the AVX512 instruction set.
 *
 * \param state: The Keccak state array
 * \param rate: The Keccak rate
@@ -621,8 +631,8 @@ void hkds_keccakx8_squeezeblocks(__m512i state[HKDS_KECCAK_STATE_SIZE], hkds_kec
 /**
 * \brief Process 4 SHAKE-128 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX2 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX2 when enabled, with a scalar fallback otherwise.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array
@@ -641,8 +651,8 @@ HKDS_EXPORT_API void hkds_shake_128x4(uint8_t* out0, uint8_t* out1, uint8_t* out
 /**
 * \brief Process 4 SHAKE-256 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX2 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX2 when enabled, with a scalar fallback otherwise.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array
@@ -661,8 +671,8 @@ HKDS_EXPORT_API void hkds_shake_256x4(uint8_t* out0, uint8_t* out1, uint8_t* out
 /**
 * \brief Process 4 SHAKE-512 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX2 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX2 when enabled, with a scalar fallback otherwise.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array
@@ -683,8 +693,8 @@ HKDS_EXPORT_API void hkds_shake_512x4(uint8_t* out0, uint8_t* out1, uint8_t* out
 /**
 * \brief Process 8 SHAKE-128 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX512 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX512 when enabled, two AVX2 groups otherwise, or a scalar fallback.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array
@@ -713,8 +723,8 @@ HKDS_EXPORT_API void hkds_shake_128x8(uint8_t* out0, uint8_t* out1, uint8_t* out
 /**
 * \brief Process 8 SHAKE-256 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX512 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX512 when enabled, two AVX2 groups otherwise, or a scalar fallback.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array
@@ -743,8 +753,8 @@ HKDS_EXPORT_API void hkds_shake_256x8(uint8_t* out0, uint8_t* out1, uint8_t* out
 /**
 * \brief Process 8 SHAKE-512 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX512 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX512 when enabled, two AVX2 groups otherwise, or a scalar fallback.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array
@@ -775,8 +785,8 @@ HKDS_EXPORT_API void hkds_shake_512x8(uint8_t* out0, uint8_t* out1, uint8_t* out
 /**
 * \brief Process 4 KMAC-128 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX2 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX2 when enabled, with a scalar fallback otherwise.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array
@@ -807,8 +817,8 @@ HKDS_EXPORT_API void hkds_kmac_128x4(uint8_t* out0, uint8_t* out1, uint8_t* out2
 /**
 * \brief Process 4 KMAC-256 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX2 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX2 when enabled, with a scalar fallback otherwise.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array
@@ -839,8 +849,8 @@ HKDS_EXPORT_API void hkds_kmac_256x4(uint8_t* out0, uint8_t* out1, uint8_t* out2
 /**
 * \brief Process 4 KMAC-512 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX2 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX2 when enabled, with a scalar fallback otherwise.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array
@@ -873,8 +883,8 @@ HKDS_EXPORT_API void hkds_kmac_512x4(uint8_t* out0, uint8_t* out1, uint8_t* out2
 /**
 * \brief Process 8 KMAC-128 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX512 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX512 when enabled, two AVX2 groups otherwise, or a scalar fallback.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array
@@ -925,8 +935,8 @@ HKDS_EXPORT_API void hkds_kmac_128x8(uint8_t* out0, uint8_t* out1, uint8_t* out2
 /**
 * \brief Process 8 KMAC-256 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX512 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX512 when enabled, two AVX2 groups otherwise, or a scalar fallback.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array
@@ -977,8 +987,8 @@ HKDS_EXPORT_API void hkds_kmac_256x8(uint8_t* out0, uint8_t* out1, uint8_t* out2
 /**
 * \brief Process 8 KMAC-512 instances simultaneously using SIMD instructions.
 *
-* \warning The input and output arrays must be of the same length.
-* This function requires the AVX512 instruction set.
+* \warning Each supplied length is shared by all lanes; input and output lengths may differ.
+* Uses AVX512 when enabled, two AVX2 groups otherwise, or a scalar fallback.
 *
 * \param out0: The 1st output array
 * \param out1: The 2nd output array

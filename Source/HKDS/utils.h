@@ -279,6 +279,8 @@ HKDS_EXPORT_API uint64_t utils_integer_le8to64(const uint8_t* input);
 * \param output: The 8-bit integer array
 * \param value: The 64-bit integer
 */
+HKDS_EXPORT_API void utils_integer_le32to8(uint8_t* output, uint32_t value);
+HKDS_EXPORT_API void utils_integer_le8increment(uint8_t* output, size_t otplen);
 HKDS_EXPORT_API void utils_integer_le64to8(uint8_t* output, uint64_t value);
 
 /**

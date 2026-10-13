@@ -911,6 +911,43 @@ uint64_t utils_integer_le8to64(const uint8_t* input)
 		((uint64_t)input[7U] << 56);
 }
 
+void utils_integer_le32to8(uint8_t* output, uint32_t value)
+{
+	HKDS_ASSERT(output != NULL);
+
+	if (output != NULL)
+	{
+		output[0U] = (uint8_t)value & 0xFFU;
+		output[1U] = (uint8_t)(value >> 8) & 0xFFU;
+		output[2U] = (uint8_t)(value >> 16) & 0xFFU;
+		output[3U] = (uint8_t)(value >> 24) & 0xFFU;
+	}
+}
+
+void utils_integer_le8increment(uint8_t* output, size_t otplen)
+{
+	HKDS_ASSERT(output != NULL);
+
+	if (output != NULL)
+	{
+		size_t i;
+
+		i = 0U;
+
+		while (i < otplen)
+		{
+			++output[i];
+
+			if (output[i] != 0U)
+			{
+				break;
+			}
+
+			++i;
+		}
+	}
+}
+
 void utils_integer_le64to8(uint8_t* output, uint64_t value)
 {
 	output[0U] = (uint8_t)value & 0xFFU;

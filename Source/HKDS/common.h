@@ -87,6 +87,9 @@
 
 HKDS_CPLUSPLUS_ENABLED_START
 
+
+//#define HKDS_SYSTEM_AESNI_ENABLED
+
 /*!
  * \file common.h
  * \brief Contains common definitions for the HKDS library.

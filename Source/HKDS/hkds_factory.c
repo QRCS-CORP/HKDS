@@ -3,57 +3,119 @@
 
 /* header to raw packet */
 
+static void hkds_factory_write_header(uint8_t* output, const hkds_packet_header* header)
+{
+	output[0U] = (uint8_t)header->flag;
+	output[1U] = (uint8_t)header->protocol;
+	output[2U] = header->sequence;
+	output[3U] = header->length;
+}
+
+static hkds_packet_header hkds_factory_read_header(const uint8_t* input)
+{
+	hkds_packet_header header = { 0U };
+
+	header.flag = (hkds_packet_type)input[0U];
+	header.protocol = (hkds_protocol_id)input[1U];
+	header.sequence = input[2U];
+	header.length = input[3U];
+
+	return header;
+}
+
 void hkds_factory_serialize_packet_header(uint8_t* output, const hkds_packet_header* header)
 {
-	utils_memory_copy(output, (const uint8_t*)header, HKDS_HEADER_SIZE);
+	hkds_factory_write_header(output, header);
 }
 
 void hkds_factory_serialize_client_message(uint8_t* output, const hkds_client_message_request* header)
 {
-	utils_memory_copy(output, (const uint8_t*)header, HKDS_CLIENT_MESSAGE_REQUEST_SIZE);
+	size_t offset;
+
+	hkds_factory_write_header(output, &header->header);
+
+	offset = HKDS_HEADER_SIZE;
+	utils_memory_copy(output + offset, header->ksn, sizeof(header->ksn));
+
+	offset += sizeof(header->ksn);
+	utils_memory_copy(output + offset, header->message, sizeof(header->message));
+
+	offset += sizeof(header->message);
+	utils_memory_copy(output + offset, header->tag, sizeof(header->tag));
 }
 
 void hkds_factory_serialize_client_token(uint8_t* output, const hkds_client_token_request* header)
 {
-	utils_memory_copy(output, (const uint8_t*)header, HKDS_CLIENT_TOKEN_REQUEST_SIZE);
+	hkds_factory_write_header(output, &header->header);
+	utils_memory_copy(output + HKDS_HEADER_SIZE, header->ksn, sizeof(header->ksn));
 }
 
 void hkds_factory_serialize_server_message(uint8_t* output, const hkds_server_message_response* header)
 {
-	utils_memory_copy(output, (const uint8_t*)header, HKDS_SERVER_MESSAGE_RESPONSE_SIZE);
+	hkds_factory_write_header(output, &header->header);
+	utils_memory_copy(output + HKDS_HEADER_SIZE, header->message, sizeof(header->message));
 }
 
 void hkds_factory_serialize_server_token(uint8_t* output, const hkds_server_token_response* header)
 {
-	utils_memory_copy(output, (const uint8_t*)header, HKDS_SERVER_TOKEN_RESPONSE_SIZE);
+	hkds_factory_write_header(output, &header->header);
+	utils_memory_copy(output + HKDS_HEADER_SIZE, header->etok, sizeof(header->etok));
 }
 
 void hkds_factory_serialize_administrative_message(uint8_t* output, const hkds_administrative_message* header)
 {
-	utils_memory_copy(output, (const uint8_t*)header, HKDS_ADMIN_MESSAGE_SIZE);
+	hkds_factory_write_header(output, &header->header);
+	utils_memory_copy(output + HKDS_HEADER_SIZE, header->message, sizeof(header->message));
+}
+
+void hkds_factory_encode_administrative_message(uint8_t output[HKDS_ADMIN_SIZE], hkds_message_type message)
+{
+	uint16_t code;
+
+	code = (uint16_t)message;
+
+	output[0U] = (uint8_t)(code >> 8U);
+	output[1U] = (uint8_t)code;
+}
+
+hkds_message_type hkds_factory_decode_administrative_message(const uint8_t input[HKDS_ADMIN_SIZE])
+{
+	uint16_t code;
+
+	code = ((uint16_t)input[0U] << 8U);
+	code |= (uint16_t)input[1U];
+
+	return (hkds_message_type)code;
 }
 
 void hkds_factory_serialize_error_message(uint8_t* output, const hkds_error_message* header)
 {
-	utils_memory_copy(output, (const uint8_t*)header, HKDS_ERROR_MESSAGE_SIZE);
+	hkds_factory_write_header(output, &header->header);
+	utils_memory_copy(output + HKDS_HEADER_SIZE, header->message, sizeof(header->message));
 }
 
 /* raw packet to header */
 
 hkds_packet_header hkds_factory_extract_packet_header(const uint8_t* input)
 {
-	hkds_packet_header hdr = { 0U };
-
-	utils_memory_copy((uint8_t*)&hdr, input, HKDS_HEADER_SIZE);
-
-	return hdr;
+	return hkds_factory_read_header(input);
 }
 
 hkds_client_message_request hkds_factory_extract_client_message(const uint8_t* input)
 {
 	hkds_client_message_request hdr = { 0U };
+	size_t offset;
 
-	utils_memory_copy((uint8_t*)&hdr, input, HKDS_CLIENT_MESSAGE_REQUEST_SIZE);
+	hdr.header = hkds_factory_read_header(input);
+
+	offset = HKDS_HEADER_SIZE;
+	utils_memory_copy(hdr.ksn, input + offset, sizeof(hdr.ksn));
+
+	offset += sizeof(hdr.ksn);
+	utils_memory_copy(hdr.message, input + offset, sizeof(hdr.message));
+
+	offset += sizeof(hdr.message);
+	utils_memory_copy(hdr.tag, input + offset, sizeof(hdr.tag));
 
 	return hdr;
 }
@@ -62,7 +124,8 @@ hkds_client_token_request hkds_factory_extract_client_token(const uint8_t* input
 {
 	hkds_client_token_request hdr = { 0U };
 
-	utils_memory_copy((uint8_t*)&hdr, input, HKDS_CLIENT_TOKEN_REQUEST_SIZE);
+	hdr.header = hkds_factory_read_header(input);
+	utils_memory_copy(hdr.ksn, input + HKDS_HEADER_SIZE, sizeof(hdr.ksn));
 
 	return hdr;
 }
@@ -71,7 +134,8 @@ hkds_server_message_response hkds_factory_extract_server_message(const uint8_t* 
 {
 	hkds_server_message_response hdr = { 0U };
 
-	utils_memory_copy((uint8_t*)&hdr, input, HKDS_SERVER_MESSAGE_RESPONSE_SIZE);
+	hdr.header = hkds_factory_read_header(input);
+	utils_memory_copy(hdr.message, input + HKDS_HEADER_SIZE, sizeof(hdr.message));
 
 	return hdr;
 }
@@ -80,7 +144,8 @@ hkds_server_token_response hkds_factory_extract_server_token(const uint8_t* inpu
 {
 	hkds_server_token_response hdr = { 0U };
 
-	utils_memory_copy((uint8_t*)&hdr, input, HKDS_SERVER_TOKEN_RESPONSE_SIZE);
+	hdr.header = hkds_factory_read_header(input);
+	utils_memory_copy(hdr.etok, input + HKDS_HEADER_SIZE, sizeof(hdr.etok));
 
 	return hdr;
 }
@@ -89,7 +154,8 @@ hkds_administrative_message hkds_factory_extract_administrative_message(const ui
 {
 	hkds_administrative_message hdr = { 0U };
 
-	utils_memory_copy((uint8_t*)&hdr, input, HKDS_ADMIN_MESSAGE_SIZE);
+	hdr.header = hkds_factory_read_header(input);
+	utils_memory_copy(hdr.message, input + HKDS_HEADER_SIZE, sizeof(hdr.message));
 
 	return hdr;
 }
@@ -98,7 +164,8 @@ hkds_error_message hkds_factory_extract_error_message(const uint8_t* input)
 {
 	hkds_error_message hdr = { 0U };
 
-	utils_memory_copy((uint8_t*)&hdr, input, HKDS_ERROR_MESSAGE_SIZE);
+	hdr.header = hkds_factory_read_header(input);
+	utils_memory_copy(hdr.message, input + HKDS_HEADER_SIZE, sizeof(hdr.message));
 
 	return hdr;
 }
@@ -197,6 +264,18 @@ hkds_administrative_message hkds_factory_create_administrative_message(const uin
 
 	hdr.header = hdp;
 	utils_memory_copy(hdr.message, message, sizeof(hdr.message));
+
+	return hdr;
+}
+
+hkds_administrative_message hkds_factory_create_administrative_message_type(hkds_message_type message)
+{
+	hkds_administrative_message hdr = { 0U };
+	uint8_t code[HKDS_ADMIN_SIZE] = { 0U };
+
+	hkds_factory_encode_administrative_message(code, message);
+
+	hdr = hkds_factory_create_administrative_message(code);
 
 	return hdr;
 }
