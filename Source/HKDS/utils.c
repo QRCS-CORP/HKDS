@@ -863,26 +863,6 @@ void utils_memory_xor(uint8_t* output, const uint8_t* input, size_t length)
 	}
 }
 
-#if defined(HKDS_SYSTEM_HAS_AVX512)
-static void utils_xorv512(const uint8_t value, uint8_t* output)
-{
-	__m512i v = _mm512_set1_epi8(value);
-	_mm512_storeu_si512((__m512i*)output, _mm512_xor_si512(_mm512_loadu_si512((const __m512i*)&v), _mm512_loadu_si512((__m512i*)output)));
-}
-#elif defined(HKDS_SYSTEM_HAS_AVX2)
-static void utils_xorv256(const uint8_t value, uint8_t* output)
-{
-	__m256i v = _mm256_set1_epi8(value);
-	_mm256_storeu_si256((__m256i*)output, _mm256_xor_si256(_mm256_loadu_si256((const __m256i*) & v), _mm256_loadu_si256((const __m256i*)output)));
-}
-#elif defined(HKDS_SYSTEM_HAS_AVX)
-static void utils_xorv128(const uint8_t value, uint8_t* output)
-{
-	__m128i v = _mm_set1_epi8(value);
-	_mm_storeu_si128((__m128i*)output, _mm_xor_si128(_mm_loadu_si128((const __m128i*) & v), _mm_loadu_si128((const __m128i*)output)));
-}
-#endif
-
 uint32_t utils_integer_be8to32(const uint8_t* input)
 {
 	return (uint32_t)(input[3U]) |
