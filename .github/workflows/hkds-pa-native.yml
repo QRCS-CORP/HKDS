@@ -32,7 +32,7 @@ jobs:
             mode: native
     env:
       QUALIFICATION_SHA: ${{ github.workflow_sha }}
-      BASELINE: 2061b8498ea232eed58cf00bda6f5f1eeb1f4d4a
+      BASELINE: fd8aac8ca137bc8ebe132ad169998d8e531bb823
       PROFILE: ${{ matrix.profile }}
       MODE: ${{ matrix.mode }}
       OMP_NUM_THREADS: '2'
