@@ -1,0 +1,149 @@
+name: HKDS production coverage
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coverage:
+    name: HKDS coverage / SHAKE-${{ matrix.profile }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ['128', '256', '512']
+    env:
+      BASELINE: 516101e53a210c0a35d49864aefe5eb619139d2d
+      PROFILE: ${{ matrix.profile }}
+      QUALIFICATION_SHA: ${{ github.workflow_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.BASELINE }}
+          persist-credentials: false
+      - name: Verify GNU toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v gcc-14 || ! command -v gcov-14; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-14
+          fi
+          gcc-14 --version
+          gcov-14 --version
+      - name: Build and check named HKDS functional tests
+        shell: python {0}
+        run: |
+          import gzip, hashlib, json, os, platform, shutil, subprocess, sys
+          from pathlib import Path
+
+          def digest(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          def verdict(output, parallel):
+              expected = [
+                  "HKDS: Passed the internal symmetric primitive self-checks.",
+                  "Success! Passed the HKDS KAT test.",
+                  "Success! Passed the authenticated HKDS KAT test.",
+                  "Success! Passed the HKDS monte carlo KAT test.",
+                  "Success! Passed the HKDS cycle test.",
+                  "Success! Passed the HKDS stress test.",
+                  "Success! Passed the HKDS SIMD encryption equivalence test.",
+                  "Success! Passed the HKDS SIMD authentication and encryption equivalence test."
+              ]
+              if parallel:
+                  expected.extend([
+                      "Success! Passed the HKDS parallel encryption equivalence test.",
+                      "Success! Passed the HKDS parallel authentication and encryption equivalence test."
+                  ])
+              observed = [line.strip() for line in output.splitlines()
+                          if line.strip().startswith(("Success!", "HKDS: Passed"))]
+              return {"expected": expected, "observed": observed,
+                      "passed": observed == expected and "fail" not in output.lower()
+                      and "*** Tests complete, press any key to close ***" in output}
+
+          root = Path("evidence")
+          root.mkdir()
+          profile = os.environ["PROFILE"]
+          parallel = False
+          baseline = os.environ["BASELINE"]
+          if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != baseline:
+              sys.exit("Unexpected checkout revision")
+          src = Path("stage")
+          shutil.copytree("Source", src)
+          cfg = src / "HKDS/hkds_config.h"
+          data = cfg.read_bytes()
+          if profile not in ("128", "256", "512") or data.count(b"\n#define HKDS_SHAKE_256") != 1:
+              sys.exit("Unexpected configuration")
+          cfg.write_bytes(data.replace(b"\n#define HKDS_SHAKE_256", b"\n#define HKDS_SHAKE_" + profile.encode()))
+          shutil.copyfile(cfg, root / cfg.name)
+          files = sorted(src.glob("HKDS/*.c")) + sorted(src.glob("HKDSTest/*.c"))
+          if len(files) != 12:
+              sys.exit("Expected seven library and five test translation units")
+          exe = Path("hkds-suite")
+          flags = ['-O0', '--coverage']
+          options = {}
+
+          units = [Path(f.stem + ".o") for f in files]
+          command = [["gcc-14", "-std=c11", "-g", "-Istage/HKDS", *flags, "-c", *map(str,files)],
+                     ["gcc-14", *flags, *map(str,units), "-o", str(exe)]]
+          meta = dict(baseline=baseline, workflow=os.environ["QUALIFICATION_SHA"],
+              run=os.environ["GITHUB_RUN_ID"], attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+              platform=platform.platform(), machine=platform.machine(), image=os.getenv("ImageVersion"),
+              profile=profile, parallel=parallel, command=command, config_sha256=digest(cfg))
+
+          meta["compiler"] = subprocess.check_output(["gcc-14", "--version"], text=True).splitlines()[0]
+          meta["instrumentation"] = options
+          (root / "build.json").write_text(json.dumps(meta, indent=2))
+          with (root / "build.log").open("wb") as log:
+              for cmd in command:
+                  result = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, timeout=480)
+                  if result.returncode:
+                      print((root / "build.log").read_text(errors="replace")[-5000:])
+                      sys.exit(result.returncode)
+          with (root / "native.log").open("wb") as log:
+              result = subprocess.run([str(exe.resolve())], input=b"Y\nN\n\n", stdout=log,
+                  stderr=subprocess.STDOUT, timeout=1680, env={**os.environ, **options})
+          if result.returncode:
+              print((root / "native.log").read_text(errors="replace")[-5000:])
+          report = verdict((root / "native.log").read_text(errors="replace"), parallel)
+          report.update(exit_code=result.returncode, binary_sha256=digest(exe))
+          report["passed"] = report["passed"] and result.returncode == 0
+          (root / "results.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          if not report["passed"]:
+              sys.exit("Missing, duplicate, failed or incomplete test results")
+
+          prod = sorted(src.glob("HKDS/*.c"))
+          totals = {}
+          for unit in prod:
+              stem = unit.stem
+              if not Path(stem + ".gcda").is_file():
+                  sys.exit("Missing counters for " + stem)
+              cmd = ["gcov-14", "--json-format", "--branch-probabilities", "--branch-counts", stem + ".gcno"]
+              with (root / "gcov.log").open("ab") as log:
+                  subprocess.run(cmd, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=60)
+              data = Path(stem + ".gcov.json.gz")
+              with gzip.open(data, "rt") as stream:
+                  record, = [x for x in json.load(stream)["files"] if Path(x["file"]).name == unit.name]
+              shutil.move(data, root / data.name)
+              lines = record["lines"]
+              branches = [b for line in lines for b in line["branches"]]
+              totals[unit.name] = dict(lines=len(lines), lines_hit=sum(x["count"] > 0 for x in lines),
+                  branches=len(branches), branches_hit=sum(x["count"] > 0 for x in branches))
+          if len(totals) != 7 or not any(x["branches"] for x in totals.values()):
+              sys.exit("Incomplete production coverage")
+          summary = {k:sum(x[k] for x in totals.values()) for k in next(iter(totals.values()))}
+          summary["line_target_met"] = 100 * summary["lines_hit"] >= 95 * summary["lines"]
+          summary["branch_target_met"] = 100 * summary["branches_hit"] >= 90 * summary["branches"]
+          print(json.dumps(summary))
+          (root / "coverage.json").write_text(json.dumps(dict(files=totals, totals=summary,
+              scope="Production C units only. Measurement requires feasibility review."), indent=2))
+      - name: Retain logs and measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hkds-coverage-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
