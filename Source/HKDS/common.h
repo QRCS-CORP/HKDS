@@ -491,7 +491,7 @@ HKDS_CPLUSPLUS_ENABLED_START
 ==============================================================================*/
 
 #if defined(__OpenBSD__) || defined(__FreeBSD__) || \
-    defined(__NetBSD__) || defined(__APPLE__) || \
+    defined(__NetBSD__) || \
     (defined(__GLIBC__) && (__GLIBC__ >= 2 && __GLIBC_MINOR__ >= 25))
 #   define HKDS_HAVE_EXPLICIT_BZERO 1
 #endif
