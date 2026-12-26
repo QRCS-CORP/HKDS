@@ -1,0 +1,106 @@
+name: HKDS supplemental runtime checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    name: HKDS runtime / SHAKE-${{ matrix.profile }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ['128', '256', '512']
+    env:
+      BASELINE: 022c0c825bba30f88f5d348c080d8ef370c4672e
+      OMP_NUM_THREADS: "2"
+      PROFILE: ${{ matrix.profile }}
+      QUALIFICATION_SHA: ${{ github.workflow_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.BASELINE }}
+          persist-credentials: false
+      - name: Verify GNU toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v gcc-14 || ! command -v gcov-14; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-14
+          fi
+          gcc-14 --version
+          gcov-14 --version
+      - name: Build and check named HKDS functional tests
+        shell: python {0}
+        run: |
+          import gzip, hashlib, json, os, platform, shutil, subprocess, sys
+          from pathlib import Path
+
+          def digest(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          root = Path("evidence")
+          root.mkdir()
+          profile = os.environ["PROFILE"]
+          parallel = False
+          baseline = os.environ["BASELINE"]
+          if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != baseline:
+              sys.exit("Unexpected checkout revision")
+          src = Path("stage")
+          shutil.copytree("Source", src)
+          cfg = src / "HKDS/hkds_config.h"
+          data = cfg.read_bytes()
+          if profile not in ("128", "256", "512") or data.count(b"\n#define HKDS_SHAKE_256") != 1:
+              sys.exit("Unexpected configuration")
+          cfg.write_bytes(data.replace(b"\n#define HKDS_SHAKE_256", b"\n#define HKDS_SHAKE_" + profile.encode()))
+          shutil.copyfile(cfg, root / cfg.name)
+          files = sorted(src.glob("HKDS/*.c"))
+          if len(files)!=7:
+              sys.exit("Missing production units")
+          flags = ['-O1', '-fno-omit-frame-pointer', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-pie', '-no-pie']
+          options = {'ASAN_OPTIONS': 'detect_leaks=1:halt_on_error=1', 'UBSAN_OPTIONS': 'halt_on_error=1:print_stacktrace=1', 'LSAN_OPTIONS': 'exitcode=23'}
+
+
+          flags += ['-fopenmp','-mno-avx']
+          compile_cmd = ['gcc-14','-std=c11','-g','-Istage/HKDS',*flags]
+          objects = [f.stem+'.o' for f in files]
+          cmd = [*compile_cmd,'-c',*map(str,files)]
+          meta = dict(baseline=baseline,workflow=os.environ['QUALIFICATION_SHA'],run=os.environ['GITHUB_RUN_ID'],
+              attempt=os.environ['GITHUB_RUN_ATTEMPT'],profile=profile,compiler=subprocess.check_output(['gcc-14','--version'],text=True).splitlines()[0],
+              config_sha256=digest(cfg),instrumentation=options,build=cmd,platform=platform.platform(),image=os.getenv('ImageVersion'))
+          (root/'build.json').write_text(json.dumps(meta,indent=2))
+          with (root/'build.log').open('wb') as log:
+              subprocess.run(cmd,check=True,stdout=log,stderr=subprocess.STDOUT,timeout=480)
+          reports = {}
+          def check(suite, ids):
+              exe = Path('test-'+suite)
+              cmd = [*compile_cmd,'Assurance/Tests/hkds_'+suite+'.c',*objects,'-o',str(exe)]
+              with (root/'build.log').open('ab') as log:
+                  subprocess.run(cmd,check=True,stdout=log,stderr=subprocess.STDOUT,timeout=180)
+              path = root/(suite+'.log')
+              with path.open('wb') as log:
+                  result = subprocess.run([str(exe.resolve())],stdout=log,stderr=subprocess.STDOUT,timeout=240,env={**os.environ,**options})
+              output = path.read_text(errors='replace')
+              print(output[-5000:])
+              observed = [x[5:] for x in output.splitlines() if x.startswith('PASS ')]
+              passed = result.returncode==0 and observed==ids and not any(t in output for t in ('FAIL ', 'Sanitizer:', 'runtime error:'))
+              reports[suite]=dict(command=cmd,expected=ids,observed=observed,exit_code=result.returncode,passed=passed,binary_sha256=digest(exe))
+              (root/'results.json').write_text(json.dumps(reports,indent=2))
+
+          check('interfaces',['client_message','client_token','server_message','server_token','administrative_message','error_message','queue'])
+          check('lifecycle',['final_counter','epoch','device_batch'])
+          if profile=='256':
+              check('utilities',['encoding','carry','memory','comparison','text'])
+              check('interop',['cshake','incremental'])
+          if not all(x['passed'] for x in reports.values()):
+              sys.exit("Incomplete or unsuccessful supplemental checks")
+      - name: Retain logs and measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hkds-runtime-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
