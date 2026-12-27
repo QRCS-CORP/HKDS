@@ -1,0 +1,336 @@
+name: HKDS public synthetic corrective controls
+on:
+  push:
+    branches: [hkds-pa00-controls-20261227]
+    paths: ['.github/workflows/hkds-pa00-controls.yml']
+  workflow_dispatch:
+    inputs:
+      control:
+        description: Select only outstanding controls
+        type: choice
+        options: [all, H-03, H-04, H-07, H-08]
+        default: all
+permissions:
+  contents: read
+jobs:
+  corrective:
+    if: github.repository == 'QRCS-CORP/HKDS' && !github.event.repository.private
+    name: Synthetic / ${{ matrix.id }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ${{ fromJSON((inputs.control == '' || inputs.control == 'all') && '["H-03","H-04","H-07","H-08"]' || format('["{0}"]', inputs.control)) }}
+    env:
+      CONTROL: ${{ matrix.id }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Bind run and fixture to immutable inputs
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          cp .github/workflows/hkds-pa00-controls.yml evidence/
+          printf '%s\n' "$CONTROL" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$ImageOS" "$ImageVersion" > evidence/run.txt
+          uname -a >> evidence/run.txt
+          lscpu > evidence/cpu.txt
+          head -50 Source/HKDS/common.h > notice
+          echo '1bd822593b02a31f7dd63e3038822e6a7283959e6c10458ce9eb9b099169a070  notice' | sha256sum -c -
+          case "$CONTROL" in
+          H-03) cat notice - > evidence/race.c <<'FIXTURE'
+          #include <pthread.h>
+          #include <stdlib.h>
+
+          /** @brief Deliberately unsynchronized counter owned by this synthetic process. */
+          static volatile unsigned int hkdstest_count;
+
+          /**
+           * @brief Perform the conflicting write for the TSan detector control.
+           * @param context Unused, no ownership transfer.
+           * @return NULL after the intentional race. Unsafe outside this fixture.
+           */
+          static void* hkdstest_increment(void* context)
+          {
+          	(void)context;
+          	++hkdstest_count;
+          	return NULL;
+          }
+
+          /**
+           * @brief Invoke the synthetic race in two threads with no intervening join.
+           * @return Failure on thread errors. The runner requires a TSan diagnostic.
+           */
+          int main(void)
+          {
+          	pthread_t worker;
+
+          	if (pthread_create(&worker, NULL, hkdstest_increment, NULL) != 0)
+          	{
+          		return EXIT_FAILURE;
+          	}
+
+          	(void)hkdstest_increment(NULL);
+
+          	if (pthread_join(worker, NULL) != 0)
+          	{
+          		return EXIT_FAILURE;
+          	}
+
+          	return EXIT_SUCCESS;
+          }
+          FIXTURE
+          ;;
+          H-04) cat notice - > evidence/width.c <<'FIXTURE'
+          #include <stdint.h>
+
+          /**
+           * @brief Demonstrate widening after multiplication for a compile-only checker.
+           * @param width Synthetic signed width.
+           * @param height Synthetic signed height.
+           * @return Product widened too late for large operands. No shared state.
+           * @warning Static fixture only. Never call with an overflowing product.
+           */
+          int64_t hkdstest_area(int width, int height)
+          {
+          	int64_t area = width * height;
+
+          	return area;
+          }
+          FIXTURE
+          ;;
+          H-07) cat notice - > evidence/negative.c <<'FIXTURE'
+          #include <assert.h>
+
+          /** @brief Supply a symbolic input to CBMC. @return An arbitrary unsigned integer. */
+          unsigned int nondet_uint(void);
+
+          /**
+           * @brief Preserve the bounded negative fixture for counterexample capture.
+           * @return Zero on completion. Model checking only, with one local four-byte array.
+           */
+          int main(void)
+          {
+          	unsigned int n = nondet_uint();
+
+          	__CPROVER_assume(n <= 4);
+          	unsigned char buffer[4] = { 0 };
+
+          	for (unsigned int i = 0; i <= n; ++i)
+          	{
+          		buffer[i] = 1;
+          	}
+
+          	assert(n <= 4);
+          	return 0;
+          }
+          FIXTURE
+          ;;
+          H-08) cat notice - > evidence/timing.c <<'FIXTURE'
+          /*! \file pa00_timing.c
+           * \brief Synthetic timing detector control; no cryptographic operations.
+           */
+          /** @brief Include the pinned detector implementation in this translation unit. */
+          #define DUDECT_IMPLEMENTATION
+          #include "dudect.h"
+
+          /*! \brief Populate randomized binary classes and one-byte inputs. Single-threaded, all buffers remain owned by the detector.
+           * \param c: Measurement configuration.
+           * \param input_data: Writable array of c->number_measurements bytes.
+           * \param classes: Writable array of c->number_measurements bytes.
+           */
+          void prepare_inputs(dudect_config_t* c, uint8_t* input_data, uint8_t* classes)
+          {
+          	for (size_t i = 0U; i < c->number_measurements; ++i)
+          	{
+          		classes[i] = randombit();
+          		input_data[i] = classes[i];
+          	}
+          }
+
+          /*! \brief Execute fixed or class-dependent synthetic work.
+           * \param data: One input byte.
+           * \return Accumulator value. Single-threaded, the caller retains the input.
+           */
+          __attribute__((noinline)) uint8_t do_one_computation(uint8_t* data)
+          {
+          	volatile uint32_t value = 0U;
+          	size_t count = 32U;
+          #if defined(PA00_LEAK)
+          	count += (size_t)data[0] * 1024U;
+          #else
+          	(void)data;
+          #endif
+          	for (size_t i = 0U; i < count; ++i)
+          	{
+          		value += (uint32_t)i;
+          	}
+          	return (uint8_t)value;
+          }
+
+          /*! \brief Run bounded measurements and report detector outcome.
+           * \return Zero on expected outcome; one otherwise.
+           */
+          int main(void)
+          {
+          	dudect_ctx_t ctx;
+          	dudect_config_t conf = { .chunk_size = 1U, .number_measurements = 100000U };
+          	dudect_state_t state = DUDECT_NO_LEAKAGE_EVIDENCE_YET;
+          	dudect_init(&ctx, &conf);
+          	for (size_t i = 0U; i < 60U && state != DUDECT_LEAKAGE_FOUND; ++i)
+          	{
+          		state = dudect_main(&ctx);
+          	}
+          	dudect_free(&ctx);
+          #if defined(PA00_LEAK)
+          	return state == DUDECT_LEAKAGE_FOUND ? 0 : 1;
+          #else
+          	return state == DUDECT_NO_LEAKAGE_EVIDENCE_YET ? 0 : 1;
+          #endif
+          }
+          FIXTURE
+          ;;
+          *) exit 2 ;;
+          esac
+      - name: H-03 GCC 14 positive counterpart to HKDS artifact 17990912222
+        if: matrix.id == 'H-03'
+        run: |
+          set -euo pipefail
+          cd evidence
+          gcc-14 --version | tee compiler.txt
+          test "$(gcc-14 -dumpfullversion)" = 14.2.0
+          gcc-14 -std=c11 -O1 -g -pthread -fsanitize=thread -no-pie race.c -o race
+          ldd race | tee libraries.txt
+          dpkg-query -W gcc-14 libtsan2 > packages.txt
+          status=0
+          TSAN_OPTIONS=halt_on_error=1:exitcode=66 ./race > race.log 2>&1 || status=$?
+          echo "$status" > exit.txt
+          cat race.log
+          test "$status" = 66
+          grep -F 'WARNING: ThreadSanitizer: data race' race.log
+          grep -E 'hkdstest_increment .*race.c:' race.log
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        if: matrix.id == 'H-04'
+        with:
+          languages: c-cpp
+          build-mode: manual
+          queries: security-and-quality
+      - name: H-04 extract only the widening fixture
+        if: matrix.id == 'H-04'
+        run: |
+          gcc --version > evidence/compiler.txt
+          gcc -std=c11 -O0 -c evidence/width.c -o width.o
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        if: matrix.id == 'H-04'
+        with:
+          upload: never
+          output: evidence/sarif
+          category: hkds-synthetic-width
+      - name: Require designated rule and source location
+        if: matrix.id == 'H-04'
+        run: |
+          python3 - <<'PY'
+          import pathlib,json
+          root=pathlib.Path('evidence')
+          line=next(i for i,s in enumerate((root/'width.c').read_text().splitlines(),1) if 'width * height' in s)
+          hits=[]
+          for file in (root/'sarif').rglob('*.sarif'):
+              for run in json.loads(file.read_text())['runs']:
+                  for result in run.get('results',[]):
+                      if result.get('ruleId')!='cpp/integer-multiplication-cast-to-long':
+                          continue
+                      for location in result['locations']:
+                          p=location['physicalLocation']
+                          if p['artifactLocation']['uri'].endswith('evidence/width.c') and p['region']['startLine']==line:
+                              hits.append(result)
+          (root/'matches.json').write_text(json.dumps(hits,indent=2))
+          if not hits:
+              raise SystemExit('Missing designated CodeQL diagnostic')
+          PY
+      - name: H-07 recover only the negative CBMC trace
+        if: matrix.id == 'H-07'
+        run: |
+          set -euo pipefail
+          curl --retry 3 -fsSL https://github.com/diffblue/cbmc/releases/download/cbmc-6.6.0/ubuntu-24.04-cbmc-6.6.0-Linux.deb -o cbmc.deb
+          echo '8add27e726425984852b1de8ef44c7624e19e6b736a65ee2b8113da27c55a204  cbmc.deb' | sha256sum -c -
+          sudo apt-get update -qq
+          sudo apt-get install -y ./cbmc.deb
+          cbmc --version | tee evidence/version.txt
+          rc=0
+          cbmc evidence/negative.c --bounds-check --pointer-check --unwind 6 --unwinding-assertions --trace > evidence/trace.log 2>&1 || rc=$?
+          echo "$rc" > evidence/exit.txt
+          cat evidence/trace.log
+          test "$rc" = 10
+          grep -E 'main.unwind.0.*SUCCESS' evidence/trace.log
+          grep -E 'main.array_bounds.1.*FAILURE' evidence/trace.log
+          grep -F 'Trace for main.array_bounds.1:' evidence/trace.log
+          grep -F 'Violated property:' evidence/trace.log
+          grep -E 'n=4([^0-9]|$)' evidence/trace.log
+          grep -E 'i=4([^0-9]|$)' evidence/trace.log
+          test "$(grep -c ': FAILURE' evidence/trace.log)" = 1
+      - name: H-08 predeclared synthetic detector trials
+        if: matrix.id == 'H-08'
+        run: |
+          set -euo pipefail
+          rev=dc269651fb2567e46755cfb2a13d3875592968b5
+          git clone --no-checkout https://github.com/oreparaz/dudect.git detector
+          git -C detector show "$rev:src/dudect.h" > evidence/dudect.h
+          cd evidence
+          echo "$rev" > revision.txt
+          gcc-13 --version > compiler.txt
+          test "$(gcc-13 -dumpversion)" = 13
+          gcc-13 -O2 timing.c -lm -o clean
+          gcc-13 -O2 -DPA00_LEAK timing.c -lm -o leak
+          objdump -d --disassemble=do_one_computation clean > clean.asm
+          objdump -d --disassemble=do_one_computation leak > leak.asm
+          grep -F '<do_one_computation>:' clean.asm
+          grep -F '(%rdi)' leak.asm
+          if grep -F '(%rdi)' clean.asm; then exit 1; fi
+          python3 - <<'PY'
+          import subprocess,pathlib,re,json
+          # Three independent pairs, 60 batches of 100000 with detector early exit.
+          # Pinned detector threshold 10. Require >=1M reported clean and >=0.02M
+          # detected observations. Each invocation has a hard 90 second limit.
+          results=[]
+          def trial(kind,number):
+              with open(f'{kind}-{number}.log','w') as f:
+                  try:
+                      rc=subprocess.run(['stdbuf','-oL','./'+kind],stdout=f,stderr=subprocess.STDOUT,timeout=90).returncode
+                  except subprocess.TimeoutExpired:
+                      rc=124
+              log=pathlib.Path(f'{kind}-{number}.log').read_text()
+              pairs=[(float(m),abs(float(t))) for m,t in re.findall(r'meas:\s*([\d.]+) M, max t:\s*([+\d.-]+)',log)]
+              valid=bool(pairs) and len(pairs)==log.count('max t:') and rc==0
+              if kind=='clean':
+                  valid=valid and max(m for m,t in pairs)>=1 and all(t<10 for m,t in pairs)
+              else:
+                  valid=valid and any(m>=0.02 and t>10 for m,t in pairs)
+              results.append(dict(kind=kind,trial=number,exit=rc,passed=valid,observations_M_abs_t=pairs))
+              print(kind,number,'PASS' if valid else 'FAIL',rc)
+          trial('leak',1)
+          trial('clean',1)
+          trial('leak',2)
+          trial('clean',2)
+          trial('leak',3)
+          trial('clean',3)
+          pathlib.Path('trials.json').write_text(json.dumps(results,indent=2))
+          if not all(x['passed'] for x in results):
+              raise SystemExit('Incomplete or unexpected detector results')
+          PY
+      - name: Seal separate evidence including diagnostics
+        if: always()
+        run: |
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: hkds-${{ matrix.id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
