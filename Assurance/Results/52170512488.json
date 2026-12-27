@@ -1,0 +1,57 @@
+{
+  "run": 52170512488,
+  "run_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52170512488",
+  "name": "Independent callers and AVX header exchange",
+  "evidence_type": "Public functional evidence",
+  "jobs": [
+    {
+      "job_id": "avx-stream",
+      "actual_job_id": 161324324513,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52170512488/job/161324324513",
+      "attempt": 1,
+      "artifact_id": 18000382488,
+      "artifact_sha256": "sha256:76459088ca7f7b621497fff012ea9bfb882fc4d315e7ccd8d1dedae344750fa0",
+      "execution_status": "pass",
+      "runner_image": "20261129.29.1",
+      "workflow_revision": "7076a1e93334340027da522869c8c32f69248c8f",
+      "verified_files": 14,
+      "observation": "GCC and Clang agreed on 4,608 four-byte headers across six packet tags, three profile codes and all 256 sequence values.",
+      "production_tree": "31e54d2579c04d481e1929a347c6e9ca9c4500f5",
+      "compiler": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0"
+    },
+    {
+      "job_id": "header-proof",
+      "actual_job_id": 161324324742,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52170512488/job/161324324742",
+      "attempt": 1,
+      "artifact_id": 17999864061,
+      "artifact_sha256": "sha256:a95d03a09fc5575099a17f33d96f2796c05e77f69807a84d9341f437bf0b837a",
+      "execution_status": "fail",
+      "runner_image": "20261129.29.1",
+      "workflow_revision": "7076a1e93334340027da522869c8c32f69248c8f",
+      "verified_files": 9,
+      "observation": "Only the failed CBMC fixture was retried with the recognized symbolic input declaration. Domain, bounds, source functions and assertions preserved.",
+      "production_tree": "31e54d2579c04d481e1929a347c6e9ca9c4500f5",
+      "disposition": "superseded",
+      "superseded_by": 161324689208,
+      "compiler": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0"
+    },
+    {
+      "job_id": "ownership",
+      "actual_job_id": 161324324856,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52170512488/job/161324324856",
+      "attempt": 1,
+      "artifact_id": 17999652673,
+      "artifact_sha256": "sha256:03e8b0bd5db6443bbd32faf466c0be342ac338dadb7abeed359d431f9ef4a1f4",
+      "execution_status": "pass",
+      "runner_image": "20261129.29.1",
+      "workflow_revision": "7076a1e93334340027da522869c8c32f69248c8f",
+      "verified_files": 11,
+      "observation": "Two independent callers each completed 128 batches. GCC ThreadSanitizer covered x8 initialization. OpenMP x64 initialization used two threads per team in a separate executable.",
+      "production_tree": "31e54d2579c04d481e1929a347c6e9ca9c4500f5",
+      "compiler": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0"
+    }
+  ],
+  "workflow": "https://github.com/QRCS-CORP/HKDS/blob/7076a1e93334340027da522869c8c32f69248c8f/.github/workflows/hkds-residual-functional.yml",
+  "run_conclusion": "failure"
+}

@@ -1,0 +1,25 @@
+{
+  "run": 52170623745,
+  "run_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52170623745",
+  "name": "Bounded header identity",
+  "evidence_type": "Public functional evidence",
+  "jobs": [
+    {
+      "job_id": "header-proof",
+      "actual_job_id": 161324689208,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52170623745/job/161324689208",
+      "attempt": 1,
+      "artifact_id": 17999827565,
+      "artifact_sha256": "sha256:6de4abea3f40383737bb84f4da158c1308b3e40ecc993909be6e28b43d9b5aed",
+      "execution_status": "pass",
+      "runner_image": "20261129.29.1",
+      "workflow_revision": "92ad1b7e9c47e5145aaa7a514b2dbc829ab2a374",
+      "verified_files": 9,
+      "observation": "CBMC 6.6.0 verified type, protocol, sequence and length identity across 1,179,648 combinations. All 76 checks passed for the selected loop-free header functions.",
+      "production_tree": "31e54d2579c04d481e1929a347c6e9ca9c4500f5",
+      "compiler": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0"
+    }
+  ],
+  "workflow": "https://github.com/QRCS-CORP/HKDS/blob/92ad1b7e9c47e5145aaa7a514b2dbc829ab2a374/.github/workflows/hkds-residual-functional.yml",
+  "run_conclusion": "success"
+}

@@ -197,7 +197,7 @@
     {
       "id": "E2",
       "status": "open",
-      "decision": "Accept tool equivalence and feasible coverage denominator",
+      "decision": "Complete branch feasibility review and meet the applicable coverage target.",
       "owner": "Shared toolchain and coverage maintainers"
     },
     {
@@ -214,8 +214,8 @@
     }
   ],
   "review_totals": {
-    "scoped_accepted": 24,
-    "pending": 43,
+    "scoped_accepted": 27,
+    "pending": 40,
     "not_applicable": 3
   },
   "findings": [
@@ -435,6 +435,196 @@
       "basis": "Run 52146908483",
       "disposition": "scoped_accepted",
       "actual_job_id": 161248584044
+    },
+    {
+      "id": "TM-03",
+      "subject": "Active network attacker: interception, modification, replay, reordering, injection and suppression",
+      "scope": "Specification §11.1 and Formal Analysis §4.1 document an active channel adversary. Delivery, durable replay rejection and ordering remain external conditions. Credit is limited to identifying this threat model.",
+      "remaining": "Limited to documentary threat identification. Deployment enforcement and proof remain open.",
+      "basis": "HKDS Specification §11 and Formal Analysis §§4 and 8",
+      "disposition": "scoped_accepted"
+    },
+    {
+      "id": "TM-05",
+      "subject": "Compromise events: long-term, ephemeral, session, directional and stored credential material",
+      "scope": "Specification §11.1 permits client and server compromise. Formal Analysis §§4.1–4.3 generally assume secret server roots and condition client compromise on freshness. Credit the documented distinction only. Do not transfer conditional results to unrestricted server compromise.",
+      "remaining": "Limited to documentary threat identification. Deployment enforcement and proof remain open.",
+      "basis": "HKDS Specification §11 and Formal Analysis §§4 and 8",
+      "disposition": "scoped_accepted"
+    },
+    {
+      "id": "TM-09",
+      "subject": "Explicit security objectives, excluded capabilities and operational prerequisites",
+      "scope": "The public native scope covers token delivery, transaction confidentiality with single-use keys and transaction integrity in authenticated mode. The surrounding application owns framing, provisioning, caller-buffer erasure, durable per-device KSN rejection across restarts and renewal before counter wrap. XOR-only mode carries no integrity claim. Parallel implementations require separate implementation evidence. Full-round analysis cannot qualify reduced-round variants or establish timing behavior.",
+      "remaining": "Deployment enforcement and product proofs outside this documentary credit.",
+      "basis": "HKDS Specification §11 and Formal Analysis §§4 and 8",
+      "disposition": "scoped_accepted"
     }
-  ]
+  ],
+  "property_index": {
+    "scoped_accepted": [
+      "TM-01",
+      "TM-02",
+      "TM-03",
+      "TM-05",
+      "TM-06",
+      "TM-08",
+      "TM-09",
+      "DR-01",
+      "DR-04",
+      "DR-05",
+      "SR-01",
+      "SR-02",
+      "SR-03",
+      "SR-05",
+      "SR-06",
+      "SR-08",
+      "SR-09",
+      "SR-10",
+      "SR-11",
+      "SR-14",
+      "AT-01",
+      "AT-03",
+      "AT-10",
+      "AT-11",
+      "AT-12",
+      "AT-14",
+      "AT-15"
+    ],
+    "pending": [
+      "TM-04",
+      "TM-07",
+      "DR-02",
+      "DR-03",
+      "DR-06",
+      "DR-07",
+      "DR-08",
+      "DR-09",
+      "DR-10",
+      "DR-11",
+      "SR-04",
+      "SR-07",
+      "SR-12",
+      "SR-13",
+      "SR-15",
+      "AT-02",
+      "AT-04",
+      "AT-05",
+      "AT-06",
+      "AT-07",
+      "AT-13",
+      "FP-01",
+      "FP-02",
+      "FP-03",
+      "FP-04",
+      "FP-05",
+      "FP-06",
+      "FP-07",
+      "FP-08",
+      "FP-09",
+      "FP-10",
+      "FP-11",
+      "FP-12",
+      "FP-13",
+      "FP-14",
+      "FP-16",
+      "FP-17",
+      "FP-18",
+      "FP-19",
+      "FP-20"
+    ],
+    "not_applicable": [
+      "AT-08",
+      "AT-09",
+      "FP-15"
+    ]
+  },
+  "requirements": [
+    {
+      "id": "STATIC",
+      "status": "open",
+      "scope": "Open. The H-04 fixture establishes analyzer operation only. A current production CodeQL and Clang diagnostic review is absent."
+    },
+    {
+      "id": "THREAD",
+      "status": "open",
+      "scope": "Partial. Two concurrent callers each verified 128 batches of independent state. GCC TSan covered x8 initialization. The x64 OpenMP job checked team size and state mapping with two threads per team. It did not instrument OpenMP itself or cover every parallel path."
+    },
+    {
+      "id": "CORPUS",
+      "status": "open",
+      "scope": "Open. The deterministic header stream is functional evidence only. No approved, budgeted product fuzz campaign or outcome record."
+    },
+    {
+      "id": "FUNCTIONAL",
+      "status": "open",
+      "scope": "Partial. The AVX-only GCC writer and Clang reader agreed on 4,608 headers spanning six tags, three profile identifiers and all sequence bytes. The AVX compiler setting does not establish instruction use or a full authenticated exchange. AT-02, 04, 05, 06, 07 and 13 retain framing, ordering, replay, mismatch, session and restart conditions."
+    },
+    {
+      "id": "COVERAGE",
+      "status": "open",
+      "scope": "Below target. The AVX writer added no taken production branches in its distinct gcov group. Preserve 5,622/5,890 combined lines and 451/1,154 branches per historical default profile. No pooling or exclusions. The 90% branch gate remains unmet."
+    },
+    {
+      "id": "BOUNDED",
+      "status": "open",
+      "scope": "Partial. CBMC 6.6.0 confirmed all four field identities using the source slice and all 76 checks passed. Six tags, three profile codes and two independent bytes span 1,179,648 header combinations. This loop-free proof does not concern payloads, state transitions or ownership. Wider bounds and state obligations remain."
+    },
+    {
+      "id": "TIMING",
+      "status": "open",
+      "scope": "Open. The accepted detector control establishes tool behavior only. No eligible HKDS measurement record."
+    },
+    {
+      "id": "BINARY",
+      "status": "open",
+      "scope": "Open. No product-level compiled correspondence and reviewed relational verdict. Synthetic disassembly cannot establish this claim."
+    },
+    {
+      "id": "FORMAL",
+      "status": "open",
+      "scope": "Open. The four header identities do not prove protocol objectives. FP-15 remains inapplicable. The remaining 19 objectives lack accepted claim-level proof or justified exclusions."
+    }
+  ],
+  "tool_controls": {
+    "H-08": {
+      "status": "accepted",
+      "job": 161313451923,
+      "run": 52167139929
+    },
+    "H-07": {
+      "status": "accepted",
+      "job": 161313452304,
+      "run": 52167139929
+    },
+    "H-03": {
+      "status": "accepted",
+      "job": 161313452373,
+      "run": 52167139929
+    },
+    "H-04": {
+      "status": "accepted",
+      "job": 161313452410,
+      "run": 52167139929
+    }
+  },
+  "engineering_review": {
+    "TM-03": "Specification §11.1 and Formal Analysis §4.1 document an active channel adversary. Delivery, durable replay rejection and ordering remain external conditions. Credit is limited to identifying this threat model.",
+    "TM-05": "Specification §11.1 permits client and server compromise. Formal Analysis §§4.1–4.3 generally assume secret server roots and condition client compromise on freshness. Credit the documented distinction only. Do not transfer conditional results to unrestricted server compromise.",
+    "TM-04": "Independent worker state was observed for distinct callers. This does not model malicious peers or credential compromise.",
+    "TM-07": "Existing half-close, allocation and entropy outcomes remain scoped. Deployment quotas and transport interruption policy require owner evidence.",
+    "DR-02": "Formal Analysis §2.1 identifies server and terminal roles. A successful paired exchange supplies no general key-confirmation proof.",
+    "DR-03": "Profile codes round-trip. This establishes no cryptographic separation claim.",
+    "DR-06": "The caller supplies device identity and provisioned key material. External enrollment, revocation and recovery policy remain outside the native API.",
+    "DR-07": "Cache renewal is an epoch transition. It establishes neither a ratchet nor automatic recovery.",
+    "DR-08": "A profile code is preserved. Acceptance policy for mismatched profiles, duplicate KSNs and recovery belongs to the integration layer.",
+    "DR-09": "Retain the observed token rejection and cleanup verdicts only. All-path publication and error behavior remain unverified.",
+    "DR-10": "No transfer from the paper to broader compromise or deployment guarantees. The specification and paper require claim-level alignment.",
+    "DR-11": "Fixed field sizes and eight-by-eight batch dimensions bound the observed data shapes. No end-to-end resource or service guarantee.",
+    "SR-04": "Caller buffers and local temporaries have distinct owners. Per-function lifecycle evidence is incomplete.",
+    "SR-07": "The serialization proof covers field identity only. Authentication and publication ordering require separate dispositions.",
+    "SR-12": "No product timing or compiled-code conclusion follows from the synthetic controls.",
+    "SR-13": "Fixed-size header operations are loop-free. Queue capacity and transport limits require separate accounting.",
+    "SR-15": "All 16 production identities match. Preserve resolved PREL notices. Broader coding conformity remains unaccepted."
+  }
 }

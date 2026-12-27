@@ -1,12 +1,13 @@
 # HKDS implementation assurance
 
-**All 46 public qualification jobs passed across 14 GitHub-hosted runs.** The campaign recorded 277 executions of 39 named product checks, 21 additional internal self-checks and two supplemental tool controls. QRCS recorded scoped functional acceptance on 26 December 2026. The 27 December update adds four hosted results and reconciles the production notices. The original acceptance scope remains in effect.
+**QRCS closed the public native campaign with scoped functional acceptance on 27 December 2026.** The record contains 49 successful qualification jobs across 16 GitHub-hosted runs. Four additional synthetic jobs established tool behaviour. The acceptance covers the functions, revisions and configurations identified below.
 
 | Record | Scope |
 |---|---|
 | Acceptance | HKDS-PA-05 · QRCS-PSAAS-1.1 · Scoped functional acceptance |
 | Authority | John Underhill, QRCS |
-| Accepted baseline | [c7ce3a3](https://github.com/QRCS-CORP/HKDS/tree/c7ce3a386617c84c13f06a2b2c35b33c193fe66f) |
+| Original acceptance · 26 December 2026 | [c7ce3a3](https://github.com/QRCS-CORP/HKDS/tree/c7ce3a386617c84c13f06a2b2c35b33c193fe66f) |
+| Consolidated source | [Public native implementation](../Source/HKDS) · [Pinned tree](https://github.com/QRCS-CORP/HKDS/tree/9ba18bfb4ee54dd222ad5b6f8d7c2788c65c7476/Source/HKDS) |
 | Evidence | [Campaign index](index.json) · [Accepted claims](claims.json) · [Coverage](coverage.json) · [SHA-256 manifest](SHA256SUMS) |
 
 ## What the qualification establishes
@@ -27,7 +28,7 @@ Seven jobs exercised selected paths with address, undefined-behaviour and leak c
 
 ## Execution evidence
 
-Each qualification links to a durable extract and the primary GitHub run. Checks count product executions across configurations. The supplemental row includes a calibration-only job and a queue job with a separate synchronization control. Both tool controls are counted separately from product executions.
+The first 14 runs recorded 277 executions of 39 named product checks, plus 21 internal self-checks. The table counts executions across configurations. The supplemental row includes a calibration-only job and a queue job with a separate synchronization control. Both tool controls are counted separately from product executions.
 
 | Qualification | Jobs | Checks | GitHub run |
 |---|---:|---:|---|
@@ -45,32 +46,46 @@ Each qualification links to a durable extract and the primary GitHub run. Checks
 | [Cross-build endpoints](Results/52054602001.json) | 3 | 9 | [52054602001](https://github.com/QRCS-CORP/HKDS/actions/runs/52054602001) |
 | [API contracts](Results/52054577132.json) | 3 | 12 | [52054577132](https://github.com/QRCS-CORP/HKDS/actions/runs/52054577132) |
 | [Supplemental public qualification](Results/52146908483.json) | 4 | 5 | [52146908483](https://github.com/QRCS-CORP/HKDS/actions/runs/52146908483) |
-| **Total** | **46** | **277** | **14 runs** |
+| **Named-check series** | **46** | **277** | **14 runs** |
+
+### Additional qualification results
+
+Three further jobs established distinct properties. The campaign counts each job once, regardless of the number of records or assertions it processed.
+
+| Evidence | Result |
+|---|---|
+| [Independent callers](Results/52170512488.json) · [Run](https://github.com/QRCS-CORP/HKDS/actions/runs/52170512488) | Two callers each completed 128 batches with independent state. ThreadSanitizer covered x8 initialization. A separate OpenMP executable checked x64 state mapping with two threads per team. |
+| [AVX header exchange](Results/52170512488.json) · [Run](https://github.com/QRCS-CORP/HKDS/actions/runs/52170512488) | A GCC writer and Clang reader agreed on 4,608 headers spanning six packet types, three profile codes and 256 sequence values. This exercise measured header representation. |
+| [Bounded header identity](Results/52170623745.json) · [Run](https://github.com/QRCS-CORP/HKDS/actions/runs/52170623745) | CBMC verified the four field identities over 1,179,648 combinations of type, profile, sequence and length. All 76 checks passed for the selected serialization and extraction functions. |
+
+The [tool qualification record](Results/52167139929.json) documents four accepted controls for HKDS. [Hosted results](https://github.com/QRCS-CORP/HKDS/actions/runs/52167139929) confirm GCC race detection, a designated CodeQL diagnostic, a CBMC counterexample trace and six predeclared timing trials. These results establish detector behaviour on synthetic inputs.
 
 ## Coverage interpretation
 
-Across 27 coverage jobs, the union of executable C source lines reached **5,622 of 5,890 lines (95.45%)**. The client, server, packet factory and queue each reached every measured line across the combined configurations. The remaining 268 lines comprise 204 in self-tests, 37 in Keccak and 27 in utilities.
+Across the original 27 coverage jobs, the union of executable C source lines reached **5,622 of 5,890 lines (95.45%)**. The client, server, packet factory and queue each reached every measured line across the combined configurations. The remaining 268 lines comprise 204 in self-tests, 37 in Keccak and 27 in utilities.
 
-The combined measurement exceeds the 95% line target. Each default GCC 14 profile recorded **451 of 1,154 branch outcomes (39.08%)** against a 90% target. Of 703 uncovered outcomes per profile, 486 occur on assertion lines in the unoptimized build. All outcomes remain in the denominator. The [coverage record](coverage.json) separates compiler and flag groups because their branch identities differ. E2 governs coverage acceptance. The H-05 calibration confirmed executed and unexecuted lines and branch outcomes with the GCC and gcov versions recorded for all 27 coverage jobs. It added no production counters.
+The combined measurement exceeds the 95% line target. Each default GCC 14 profile recorded **451 of 1,154 branch outcomes (39.08%)** against a 90% target. Of 703 uncovered outcomes per profile, 486 occur on assertion lines in the unoptimized build. All outcomes remain in the denominator. The [coverage record](coverage.json) separates compiler and flag groups because their branch identities differ. E2 governs coverage acceptance. The H-05 calibration confirmed executed and unexecuted lines and branch outcomes with the GCC and gcov versions recorded for all 27 coverage jobs. The separate AVX writer recorded no taken branches in the two measured production files. Its counters remain separate from the historical union.
 
 ## Acceptance boundary
 
-The [property register](claims.json) distinguishes the original 11 scoped properties from subsequent engineering observations. Together they support 24 distinct scoped dispositions. Another 43 properties remain pending and three are inapplicable. Four decisions remain open for full assurance.
+The [property register](claims.json) records **27 scoped dispositions, 40 pending properties and three inapplicable properties**. Scoped acceptance preserves the original functional decision and the limits of each subsequent observation. Full qualification remains open across nine requirements and the associated engineering reviews.
 
-| Decision | Evidence required |
+| Area | Remaining scope |
 |---|---|
-| **E1 · Design and implementation** | Complete specification and source correspondence for the 16 production files, the challenge review and the deployment contract for provisioning, framing and persistent state. |
-| **E2 · Toolchain and coverage** | Reconcile H-03 runtime equivalence, H-04, H-07 and H-08 and complete the branch feasibility review. |
-| **E3 · Runtime and platforms** | Resolve current static analysis, OpenMP concurrency, input corpus evidence, remaining functional postconditions and platform scope. The synchronized queue exercise covers externally serialized access. |
-| **E4 · Formal and analytical evidence** | Establish model correspondence and applicable formal, bounded, timing and compiled-code results for the production scope. |
+| E1 · Design and implementation | Complete source and design correspondence, the challenge review and deployment responsibilities for provisioning, framing and durable state. |
+| E2 · Coverage | Resolve branch feasibility and the 90% branch target. HKDS accepted the four corrective tool controls. |
+| E3 · Runtime and platforms | Complete production static analysis, parallel concurrency assessment, stateful input corpus qualification and remaining functional and platform obligations. |
+| E4 · Analytical evidence | Complete bounded state and ownership evidence, product timing and binary assessment, and formal correspondence for 19 applicable objectives. |
 
-The [formal analysis](../docs/pdf/hkds_formal.pdf) supplies design context. Formal lemmas remain under E4. HKDS compiles local Keccak and utility code. The campaign credits the recorded HKDS checks directly and counts no shared tool controls or upstream QSC results as HKDS executions. Commercial SDK qualification is separate.
+The [specification](../docs/pdf/hkds_specification.pdf) describes client and server compromise in §11.1. The [formal analysis](../docs/pdf/hkds_formal.pdf) generally assumes that server root keys remain secret in §4.1. Its conditional results apply within those assumptions. The application must preserve per-device acceptance state across restarts and reject reused key serial numbers. Integrity claims apply to authenticated operation.
+
+HKDS compiles local Keccak and utility code. The campaign credits the recorded HKDS checks directly and counts no shared tool controls or upstream QSC results as HKDS executions. Commercial SDK qualification is separate.
 
 ## Reproducibility and integrity
 
-Each extract identifies the workflow revision, source revision, job and attempt, configuration digest, toolchain, named verdicts and original artifact SHA-256. The pinned workflow supplies the complete build procedure, including the Windows compiler invocation. The [campaign fixtures](Tests) supplement the [native suite](../Source/HKDSTest). Original archives and logs remain in the retained campaign record. GitHub artifact availability follows hosted retention periods.
+The [index](index.json) links the run extracts to their workflow revisions, job identifiers and original artifact digests. The evidence history retains one superseded proof fixture attempt. Only the successful proof contributes to the 49 qualification jobs. The pinned workflow supplies the complete build procedure, including the Windows compiler invocation. The [campaign fixtures](Tests) supplement the [native suite](../Source/HKDSTest). Original archives and logs remain in the retained campaign record. GitHub artifact availability follows hosted retention periods.
 
-The six original native jobs used [fd8aac8](https://github.com/QRCS-CORP/HKDS/tree/fd8aac8ca137bc8ebe132ad169998d8e531bb823). The [three-platform build](https://github.com/QRCS-CORP/HKDS/actions/runs/51894122961) verified removal of three unused utility functions. The remaining 40 jobs used checkouts with the same production sources as the accepted baseline.
+The six original native jobs used [fd8aac8](https://github.com/QRCS-CORP/HKDS/tree/fd8aac8ca137bc8ebe132ad169998d8e531bb823). The [three-platform build](https://github.com/QRCS-CORP/HKDS/actions/runs/51894122961) verified removal of three unused utility functions. The other 40 jobs in the named-check series used checkouts with the same production sources as the accepted baseline.
 
 [Revision fa9e067](https://github.com/QRCS-CORP/HKDS/commit/fa9e0672448dccfce415e3b4a427aa329ec403c3) aligned QRCS-PREL notices in seven C files and one header. All eight implementation bodies were preserved byte for byte. Historical coverage uses the original line numbers. Add 51 lines to locate a C statement in this notice revision. The [source correspondence record](claims.json) preserves the before and after hashes.
 

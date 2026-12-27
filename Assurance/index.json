@@ -10,16 +10,24 @@
     "scope": "Public native HKDS functional qualification at the recorded source revisions and configurations",
     "baseline": "c7ce3a386617c84c13f06a2b2c35b33c193fe66f",
     "full_acceptance": "blocked",
-    "commercial_scope": false
+    "commercial_scope": false,
+    "closure_date": "2026-12-27"
   },
   "totals": {
-    "runs": 14,
-    "jobs": 46,
-    "passed": 46,
+    "runs": 16,
+    "jobs": 49,
+    "passed": 49,
     "distinct_check_ids": 39,
     "check_executions": 277,
     "additional_internal_self_checks": 21,
-    "additional_tool_controls": 2
+    "additional_tool_controls": 2,
+    "check_count_scope": "The 39 named checks and 277 executions cover the first 14 runs. Subsequent results use their own units.",
+    "separate_synthetic_jobs": 4,
+    "all_hosted_runs": 17,
+    "verified_archive_count": 54,
+    "superseded_attempts": 1,
+    "header_records": 4608,
+    "header_identity_assertions": 4
   },
   "runs": [
     {
@@ -120,6 +128,22 @@
       "checks": 5,
       "controls": 2,
       "extract": "Results/52146908483.json"
+    },
+    {
+      "name": "Independent callers and AVX header exchange",
+      "run": 52170512488,
+      "jobs": 2,
+      "checks": null,
+      "extract": "Results/52170512488.json",
+      "unit": "Distinct job outcomes outside named execution totals"
+    },
+    {
+      "name": "Bounded header identity",
+      "run": 52170623745,
+      "jobs": 1,
+      "checks": null,
+      "extract": "Results/52170623745.json",
+      "unit": "Distinct job outcomes outside named execution totals"
     }
   ],
   "claims": "claims.json",
@@ -141,9 +165,48 @@
   },
   "evidence_update": {
     "date": "2026-12-27",
-    "scope": "Supplemental observations and source correspondence. Original acceptance retained.",
+    "scope": "Consolidated public functional evidence and HKDS tool control decisions.",
     "notice_commit": "fa9e0672448dccfce415e3b4a427aa329ec403c3",
     "production_tree": "31e54d2579c04d481e1929a347c6e9ca9c4500f5",
     "supplemental_run": 52146908483
+  },
+  "functional_series_totals": {
+    "runs": 14,
+    "jobs": 46,
+    "passed": 46,
+    "distinct_check_ids": 39,
+    "check_executions": 277,
+    "additional_internal_self_checks": 21,
+    "additional_tool_controls": 2
+  },
+  "closure": {
+    "date": "2026-12-27",
+    "status": "closed_scoped",
+    "scope": "Public native functional evidence at the recorded revisions. Original authority and limits retained.",
+    "private_execution": "deferred",
+    "full_acceptance": "blocked",
+    "property_totals": {
+      "scoped_accepted": 27,
+      "pending": 40,
+      "not_applicable": 3
+    },
+    "remaining_requirements": [
+      "STATIC",
+      "THREAD",
+      "CORPUS",
+      "FUNCTIONAL",
+      "COVERAGE",
+      "BOUNDED",
+      "TIMING",
+      "BINARY",
+      "FORMAL"
+    ],
+    "verified_artifact_archives": 54
+  },
+  "tool_controls": {
+    "run": 52167139929,
+    "jobs": 4,
+    "extract": "Results/52167139929.json",
+    "scope": "Synthetic controls only"
   }
 }

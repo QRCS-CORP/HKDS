@@ -1,0 +1,107 @@
+{
+  "run": 52167139929,
+  "run_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52167139929",
+  "name": "Synthetic tool controls",
+  "evidence_type": "Synthetic controls",
+  "jobs": [
+    {
+      "job_id": "H-03",
+      "actual_job_id": 161313452373,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52167139929/job/161313452373",
+      "attempt": 1,
+      "artifact_id": 17999071322,
+      "artifact_sha256": "sha256:cf97de43e9551a7382cb5405e656ced485421dfaa721b0d6f5b7d3d327431055",
+      "execution_status": "pass",
+      "runner_image": "ubuntu24",
+      "workflow_revision": "443125862985dd00a0599ebf0f64cac852e6b580",
+      "verified_files": 10,
+      "observation": "GCC 14.2.0 and libtsan2 14.2.0-4ubuntu2~24.04.1 reported the deliberate race with exit 66. Synchronized counterpart 17990912222 has the matching compiler, runner image, flags and options. The earlier archive did not separately hash libtsan2. Compatibility accepted within this Ubuntu image, without claiming OpenMP coverage.",
+      "disposition": "accepted",
+      "compiler": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0"
+    },
+    {
+      "job_id": "H-04",
+      "actual_job_id": 161313452410,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52167139929/job/161313452410",
+      "attempt": 1,
+      "artifact_id": 17999245901,
+      "artifact_sha256": "sha256:0430a6136f7f5646ec911ec9ab624709590500824703b81027f912ff5a140a66",
+      "execution_status": "pass",
+      "runner_image": "ubuntu24",
+      "workflow_revision": "443125862985dd00a0599ebf0f64cac852e6b580",
+      "verified_files": 7,
+      "observation": "CodeQL detected cpp/integer-multiplication-cast-to-long at the designated width.c expression. Combine with the existing Clang clean and core.NullDereference records. No HKDS product scan credit.",
+      "disposition": "accepted",
+      "compiler": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+    },
+    {
+      "job_id": "H-07",
+      "actual_job_id": 161313452304,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52167139929/job/161313452304",
+      "attempt": 1,
+      "artifact_id": 17999310267,
+      "artifact_sha256": "sha256:b7fb1d6d9698e1724bd5876b614e762e1edc2f8287396101f16f3286c70c63c4",
+      "execution_status": "pass",
+      "runner_image": "ubuntu24",
+      "workflow_revision": "443125862985dd00a0599ebf0f64cac852e6b580",
+      "verified_files": 7,
+      "observation": "CBMC 6.6.0 retained the intended bounds counterexample n=4, i=4, with successful unwinding. Preserve the earlier safe proof. The separate repeated input assumption remains solver UNKNOWN, previously dispositioned as redundant. No proof credit for UNKNOWN.",
+      "disposition": "accepted"
+    },
+    {
+      "job_id": "H-08",
+      "actual_job_id": 161313451923,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52167139929/job/161313451923",
+      "attempt": 1,
+      "artifact_id": 17999215866,
+      "artifact_sha256": "sha256:b1ef4db09e200323d8ab1d57c67014686c28e821a62913934442315353f65d30",
+      "execution_status": "pass",
+      "runner_image": "ubuntu24",
+      "workflow_revision": "443125862985dd00a0599ebf0f64cac852e6b580",
+      "verified_files": 18,
+      "observation": "Three pairs met the recorded floors and detector threshold. Optimized fixed work compares against 32. Variable work loads the class byte, shifts by ten and adds 32. Nondetection applies only to these fixed-work trials.",
+      "disposition": "accepted",
+      "trials": [
+        {
+          "control": "leak",
+          "trial": 1,
+          "peak_reported_millions": 0.08,
+          "peak_absolute_t": 2062.57
+        },
+        {
+          "control": "clean",
+          "trial": 1,
+          "peak_reported_millions": 5.86,
+          "peak_absolute_t": 2.5
+        },
+        {
+          "control": "leak",
+          "trial": 2,
+          "peak_reported_millions": 0.08,
+          "peak_absolute_t": 2514.75
+        },
+        {
+          "control": "clean",
+          "trial": 2,
+          "peak_reported_millions": 5.9,
+          "peak_absolute_t": 1.47
+        },
+        {
+          "control": "leak",
+          "trial": 3,
+          "peak_reported_millions": 0.08,
+          "peak_absolute_t": 2062.76
+        },
+        {
+          "control": "clean",
+          "trial": 3,
+          "peak_reported_millions": 5.87,
+          "peak_absolute_t": 2.53
+        }
+      ],
+      "compiler": "gcc-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+    }
+  ],
+  "workflow": "https://github.com/QRCS-CORP/HKDS/blob/443125862985dd00a0599ebf0f64cac852e6b580/.github/workflows/hkds-pa00-controls.yml",
+  "run_conclusion": "success"
+}

@@ -607,5 +607,21 @@
   },
   "status": "H-05 accepted for recorded GCC 14.2.0 and gcov 14.2.0. Branch feasibility and threshold remain open under E2.",
   "calibration_run": 52146908483,
-  "line_reference": "Before fa9e067. Add 51 to each C source line for the notice-only revision. No supplemental production counters."
+  "line_reference": "Before fa9e067. Add 51 to each C source line for the notice-only revision. No supplemental production counters.",
+  "separate_measurement": {
+    "run": 52170512488,
+    "job": 161324324513,
+    "scope": "AVX-only GCC header writer. Separate source revision and compiler options. Excluded from the historical union and default profiles.",
+    "files": {
+      "hkds_factory.c": {
+        "hit": 0,
+        "total": 2
+      },
+      "utils.c": {
+        "hit": 0,
+        "total": 184
+      }
+    },
+    "unit": "branch outcomes"
+  }
 }
