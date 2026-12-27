@@ -1,0 +1,104 @@
+name: HKDS cross-build endpoint qualification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  endpoints:
+    name: HKDS endpoints / SHAKE-${{ matrix.profile }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ['128', '256', '512']
+    env:
+      BASELINE: 28c04d03380b959567b39bcd2a2f0ab1d33027b9
+      PROFILE: ${{ matrix.profile }}
+      QUALIFICATION_SHA: ${{ github.workflow_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.BASELINE }}
+          persist-credentials: false
+      - name: Verify GNU toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v gcc-14 || ! command -v gcov-14; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-14
+          fi
+          gcc-14 --version
+          gcov-14 --version
+      - name: Verify cross-build endpoint qualification
+        shell: python {0}
+        run: |
+          import gzip, hashlib, json, os, platform, shutil, subprocess, sys
+          from pathlib import Path
+
+          def digest(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          root = Path("evidence")
+          root.mkdir()
+          profile = os.environ["PROFILE"]
+          parallel = False
+          baseline = os.environ["BASELINE"]
+          if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != baseline:
+              sys.exit("Unexpected checkout revision")
+          src = Path("stage")
+          shutil.copytree("Source", src)
+          cfg = src / "HKDS/hkds_config.h"
+          data = cfg.read_bytes()
+          if profile not in ("128", "256", "512") or data.count(b"\n#define HKDS_SHAKE_256") != 1:
+              sys.exit("Unexpected configuration")
+          cfg.write_bytes(data.replace(b"\n#define HKDS_SHAKE_256", b"\n#define HKDS_SHAKE_" + profile.encode()))
+          shutil.copyfile(cfg, root / cfg.name)
+          files = sorted(src.glob('HKDS/*.c')) + [Path('Assurance/Tests/hkds_endpoint.c')]
+          builds = {}
+          def build(name, flags):
+              cmd = ['gcc-14','-std=c11','-Istage/HKDS',*flags,*map(str,files),'-o',name]
+              with (root/'build.log').open('ab') as log:
+                  subprocess.run(cmd,check=True,stdout=log,stderr=subprocess.STDOUT,timeout=480)
+              builds[name] = dict(command=cmd,sha256=digest(Path(name)))
+          build('compact',['-O2','-mno-avx'])
+          build('unrolled',['-O3','-mno-avx','-DHKDS_KECCAK_UNROLLED_PERMUTATION'])
+          meta = dict(builds=builds,baseline=baseline,profile=profile,config_sha256=digest(cfg),
+              run=os.environ['GITHUB_RUN_ID'],attempt=os.environ['GITHUB_RUN_ATTEMPT'],workflow=os.environ['QUALIFICATION_SHA'],
+              compiler=subprocess.check_output(['gcc-14','--version'],text=True).splitlines()[0],platform=platform.platform())
+          (root/'build.json').write_text(json.dumps(meta,indent=2))
+          if builds['compact']['sha256']==builds['unrolled']['sha256']:
+              sys.exit('Identical endpoint binaries')
+          def role(binary, action, data):
+              proc=subprocess.run(['./'+binary,action],input=data,capture_output=True,timeout=30)
+              with (root/'native.log').open('ab') as log:
+                  log.write(binary.encode()+b' '+proc.stderr)
+              if proc.returncode or proc.stderr.decode().strip()!='PASS endpoint '+action:
+                  sys.exit('FAIL '+binary+' '+action)
+              return proc.stdout
+          def exchange(server,client):
+              token=role(server,'issue',b'')
+              if len(token)!=20+int(profile)//8 or token[3]!=len(token) or token[2]!=2:
+                  sys.exit('FAIL token response layout')
+              request=role(client,'send',token)
+              if len(request)!=52 or request[3]!=52 or request[2]!=1:
+                  sys.exit('FAIL message request layout')
+              if role(server,'receive',request)!=b'':
+                  sys.exit('FAIL receiver output')
+              print('PASS',server,'server and',client,'client')
+              return dict(token=hashlib.sha256(token).hexdigest(),request=hashlib.sha256(request).hexdigest())
+          first=exchange('compact','unrolled')
+          second=exchange('unrolled','compact')
+          (root/'results.json').write_text(json.dumps(dict(compact_server=first,unrolled_server=second,passed=first==second),indent=2))
+          if first!=second:
+              sys.exit('FAIL synthetic packet agreement')
+          print('PASS packet agreement')
+      - name: Retain logs and measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hkds-endpoints-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
