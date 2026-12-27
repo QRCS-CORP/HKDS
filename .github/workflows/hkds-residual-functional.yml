@@ -1,0 +1,331 @@
+name: HKDS public residual functional evidence
+on:
+  push:
+    branches: [hkds-residual-20261227]
+    paths: ['.github/workflows/hkds-residual-functional.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: github.repository == 'QRCS-CORP/HKDS' && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: [ownership, header-proof, avx-stream]
+    env:
+      SCOPE: ${{ matrix.scope }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Bind public source and qualification scope
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          test "$(git rev-parse HEAD:Source/HKDS)" = 31e54d2579c04d481e1929a347c6e9ca9c4500f5
+          git diff --exit-code HEAD -- Source/HKDS
+          git ls-tree HEAD:Source/HKDS > evidence/source.txt
+          sha256sum Source/HKDS/*.[ch] > evidence/source.sha256
+          cp .github/workflows/hkds-residual-functional.yml evidence/
+          printf '%s\n' "$SCOPE" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$ImageVersion" > evidence/run.txt
+          gcc-14 --version > evidence/compiler.txt
+          lscpu > evidence/cpu.txt
+          head -50 Source/HKDS/common.h > notice
+          echo '1bd822593b02a31f7dd63e3038822e6a7283959e6c10458ce9eb9b099169a070  notice' | sha256sum -c -
+      - name: THREAD AT-07 and SR-14 independent ownership with two callers
+        if: matrix.scope == 'ownership'
+        run: |
+          set -euo pipefail
+          cat notice - > evidence/ownership.c <<'C'
+          #include "hkds_server.h"
+          #include <pthread.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #if defined(_OPENMP)
+          #	include <omp.h>
+          #endif
+
+          /** @brief Initialize disjoint caller-owned batches across successive generations.
+           * @param arg Borrowed unique one-byte owner identifier valid until join.
+           * @return The identifier address on success, NULL on state mismatch.
+           * @remarks Each worker owns its arrays. No shared mutable key data.
+           */
+          static void* hkdstest_owner(void* arg)
+          {
+          	hkds_master_key keys[HKDS_PARALLEL_DEPTH] = { 0 };
+          	hkds_server_x8_state state[HKDS_PARALLEL_DEPTH] = { 0 };
+          	uint8_t serial[HKDS_PARALLEL_DEPTH][HKDS_CACHX8_DEPTH][HKDS_KSN_SIZE] = { 0 };
+
+          #if defined(_OPENMP)
+          	int team = 0;
+
+          #pragma omp parallel
+          	{
+          #pragma omp single
+          		{
+          			team = omp_get_num_threads();
+          		}
+          	}
+
+          	if (team != 2)
+          	{
+          		fputs("FAIL unexpected team size\n", stderr);
+          		return NULL;
+          	}
+          #endif
+
+          	for (size_t epoch = 0U; epoch < 128U; ++epoch)
+          	{
+          		for (size_t row = 0U; row < HKDS_PARALLEL_DEPTH; ++row)
+          		{
+          			for (size_t lane = 0U; lane < HKDS_CACHX8_DEPTH; ++lane)
+          			{
+          				serial[row][lane][0U] = *(const uint8_t*)arg;
+          				serial[row][lane][1U] = (uint8_t)row;
+          				serial[row][lane][2U] = (uint8_t)lane;
+          				serial[row][lane][HKDS_KSN_SIZE - 1U] = (uint8_t)epoch;
+          			}
+          		}
+
+          #if defined(_OPENMP)
+          		hkds_server_initialize_state_x64(state, keys, serial);
+          #else
+          		for (size_t row = 0U; row < HKDS_PARALLEL_DEPTH; ++row)
+          		{
+          			hkds_server_initialize_state_x8(&state[row], &keys[row], serial[row]);
+          		}
+          #endif
+
+          		for (size_t row = 0U; row < HKDS_PARALLEL_DEPTH; ++row)
+          		{
+          			if (state[row].mdk != &keys[row] || memcmp(state[row].ksn, serial[row], sizeof(serial[row])) != 0)
+          			{
+          				fprintf(stderr, "FAIL epoch %zu row %zu\n", epoch, row);
+          				return NULL;
+          			}
+          		}
+          	}
+
+          	return arg;
+          }
+
+          /** @brief Join two independent callers and verify both lifetime results.
+           * @return True when both owners complete. Called from the main thread only.
+           */
+          static bool hkdstest_disjoint(void)
+          {
+          	pthread_t thread;
+          	uint8_t first = 1U;
+          	uint8_t second = 2U;
+          	void* result = NULL;
+          	void* local;
+
+          	if (pthread_create(&thread, NULL, hkdstest_owner, &second) != 0)
+          	{
+          		return false;
+          	}
+
+          	local = hkdstest_owner(&first);
+
+          	if (pthread_join(thread, &result) != 0)
+          	{
+          		fputs("FAIL joining second owner\n", stderr);
+          		exit(EXIT_FAILURE);
+          	}
+
+          	return local == &first && result == &second;
+          }
+
+          /** @brief Run the selected ownership check once. @return Failure on a participant error. */
+          int main(void)
+          {
+          	bool ok;
+
+          #if defined(_OPENMP)
+          	puts("HKDS OpenMP x64 team ownership");
+          #else
+          	puts("HKDS x8 independent callers under TSan");
+          #endif
+          	ok = hkdstest_disjoint();
+          	puts(ok ? "PASS both callers retained 128 distinct batches each" : "FAIL owner lifecycle");
+          	printf("Passed %d of 1 checks.\n", (int)ok);
+          	return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+          }
+          C
+          src=Source/HKDS
+          files=(evidence/ownership.c "$src"/{hkds_server,keccak,utils}.c)
+          gcc-14 -std=c11 -O1 -g -I"$src" -pthread -fsanitize=thread -no-pie "${files[@]}" -o callers
+          gcc-14 -std=c11 -O1 -g -I"$src" -pthread -fopenmp "${files[@]}" -o teams
+          sha256sum callers teams > evidence/binaries.txt
+          ldd callers > evidence/libraries.txt
+          ldd teams >> evidence/libraries.txt
+          TSAN_OPTIONS=halt_on_error=1:exitcode=66 timeout 90 ./callers 2>&1 | tee evidence/tsan.log
+          OMP_NUM_THREADS=2 OMP_DYNAMIC=FALSE timeout 90 ./teams 2>&1 | tee evidence/openmp.log
+          grep -Fx 'PASS both callers retained 128 distinct batches each' evidence/tsan.log
+          grep -Fx 'PASS both callers retained 128 distinct batches each' evidence/openmp.log
+      - name: BOUNDED AT-06 field identity over the complete header value domain
+        if: matrix.scope == 'header-proof'
+        run: |
+          set -euo pipefail
+          curl --retry 3 -fsSL https://github.com/diffblue/cbmc/releases/download/cbmc-6.6.0/ubuntu-24.04-cbmc-6.6.0-Linux.deb -o cbmc.deb
+          echo '8add27e726425984852b1de8ef44c7624e19e6b736a65ee2b8113da27c55a204  cbmc.deb' | sha256sum -c -
+          sudo apt-get update -qq
+          sudo apt-get install -y ./cbmc.deb
+          cbmc --version | tee evidence/tool.txt
+          {
+            cat notice
+            echo '#include <stdint.h>'
+            sed -n '90,98p;109,114p;565,571p' Source/HKDS/hkds_config.h
+            sed -n '57,80p;150,153p' Source/HKDS/hkds_factory.c
+            cat <<'C'
+          /** @brief Supply a symbolic byte for the bounded header identity. @return Any byte. */
+          uint8_t hkdstest_byte(void);
+
+          /** @brief Establish the header encoder field identity for defined type and profile values.
+           * @return Zero after all field assertions. Local arrays only. No threads or loops.
+           */
+          int main(void)
+          {
+          	uint8_t flag = hkdstest_byte();
+          	uint8_t profile = hkdstest_byte();
+          	uint8_t seq = hkdstest_byte();
+          	uint8_t length = hkdstest_byte();
+          	uint8_t encoded[4U] = { 0U };
+          	hkds_packet_header input;
+          	hkds_packet_header output;
+
+          	__CPROVER_assume(flag >= 1U && flag <= 6U);
+          	__CPROVER_assume(profile >= 9U && profile <= 11U);
+          	input.flag = (hkds_packet_type)flag;
+          	input.protocol = (hkds_protocol_id)profile;
+          	input.sequence = seq;
+          	input.length = length;
+          	hkds_factory_serialize_packet_header(encoded, &input);
+          	output = hkds_factory_extract_packet_header(encoded);
+          	__CPROVER_assert(encoded[0U] == flag && output.flag == input.flag, "type identity");
+          	__CPROVER_assert(encoded[1U] == profile && output.protocol == input.protocol, "profile identity");
+          	__CPROVER_assert(encoded[2U] == seq && output.sequence == seq, "sequence identity");
+          	__CPROVER_assert(encoded[3U] == length && output.length == length, "length identity");
+          	return 0;
+          }
+          C
+          } > evidence/identity.c
+          timeout 120 cbmc evidence/identity.c --unwind 1 --unwinding-assertions > evidence/proof.log 2>&1
+          cat evidence/proof.log
+          grep -Fx 'VERIFICATION SUCCESSFUL' evidence/proof.log
+          test "$(grep -Ec 'identity: SUCCESS' evidence/proof.log)" = 4
+          if grep -E 'UNKNOWN|FAILURE' evidence/proof.log; then exit 1; fi
+      - name: FUNCTIONAL AT-06 AT-15 AVX-only GCC to Clang header stream and separate counters
+        if: matrix.scope == 'avx-stream'
+        run: |
+          set -euo pipefail
+          cat notice - > evidence/wire.c <<'C'
+          #include "hkds_factory.h"
+          #include <stdio.h>
+          #include <stdlib.h>
+
+          #if !defined(__AVX__) || defined(__AVX2__)
+          #	error This fixture requires the AVX-only compiler profile
+          #endif
+
+          /** @brief Transfer a canonical header stream between independently compiled processes.
+           * @return True on exact bytes and field correspondence. False on I/O or field error.
+           * @remarks Single-threaded. The caller supplies the standard stream and retains ownership.
+           */
+          static bool hkdstest_wire(void)
+          {
+          	uint8_t bytes[HKDS_HEADER_SIZE] = { 0U };
+
+          	for (unsigned int seq = 0U; seq < 256U; ++seq)
+          	{
+          		for (unsigned int profile = 9U; profile <= 11U; ++profile)
+          		{
+          			for (unsigned int type = 1U; type <= 6U; ++type)
+          			{
+          				hkds_packet_header header;
+          				uint8_t length = (uint8_t)(type + 16U);
+
+          #if defined(HKDSTEST_WRITER)
+          				header.flag = (hkds_packet_type)type;
+          				header.protocol = (hkds_protocol_id)profile;
+          				header.sequence = (uint8_t)seq;
+          				header.length = length;
+          				hkds_factory_serialize_packet_header(bytes, &header);
+
+          				if (fwrite(bytes, 1U, sizeof(bytes), stdout) != sizeof(bytes))
+          				{
+          					return false;
+          				}
+          #else
+          				if (fread(bytes, 1U, sizeof(bytes), stdin) != sizeof(bytes))
+          				{
+          					return false;
+          				}
+
+          				header = hkds_factory_extract_packet_header(bytes);
+
+          				if (bytes[0U] != type || bytes[1U] != profile || bytes[2U] != seq || bytes[3U] != length ||
+          					header.flag != type || header.protocol != profile || header.sequence != seq || header.length != length)
+          				{
+          					fprintf(stderr, "FAIL at %u %u %u\n", seq, profile, type);
+          					return false;
+          				}
+          #endif
+          			}
+          		}
+          	}
+
+          #if defined(HKDSTEST_WRITER)
+          	return fflush(stdout) == 0;
+          #else
+          	return fgetc(stdin) == EOF && feof(stdin) != 0 && ferror(stdin) == 0;
+          #endif
+          }
+
+          /** @brief Execute one stream role and report separately from binary data.
+           * @return Failure on any stream or mapping error. No shared state.
+           */
+          int main(void)
+          {
+          	bool ok;
+
+          	fputs("HKDS AVX header interoperability\n", stderr);
+          	ok = hkdstest_wire();
+          	fputs(ok ? "PASS 4608 header transfers\n" : "FAIL header transfer\n", stderr);
+          	fprintf(stderr, "Passed %d of 1 checks.\n", (int)ok);
+          	return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+          }
+          C
+          grep -qw avx /proc/cpuinfo
+          clang-18 --version >> evidence/compiler.txt
+          flags=(-std=c11 -mavx -mno-avx2 -ISource/HKDS)
+          files=(evidence/wire.c Source/HKDS/{hkds_factory,utils}.c)
+          gcc-14 "${flags[@]}" -O0 -g --coverage -DHKDSTEST_WRITER "${files[@]}" -o writer
+          clang-18 "${flags[@]}" -O2 "${files[@]}" -o reader
+          sha256sum writer reader > evidence/binaries.txt
+          ./writer > evidence/headers.bin 2> evidence/write.log
+          test "$(stat -c %s evidence/headers.bin)" = 18432
+          ./reader < evidence/headers.bin 2> evidence/read.log
+          grep -Fx 'PASS 4608 header transfers' evidence/write.log
+          grep -Fx 'PASS 4608 header transfers' evidence/read.log
+          gcov-14 --json-format --branch-probabilities writer-hkds_factory.gcno writer-utils.gcno > evidence/gcov.txt
+          cp *.gcov.json.gz evidence/
+      - name: Record all outputs
+        if: always()
+        run: |
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: hkds-${{ matrix.scope }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
