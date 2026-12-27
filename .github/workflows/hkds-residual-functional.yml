@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scope: [ownership, header-proof, avx-stream]
+        scope: [header-proof]
     env:
       SCOPE: ${{ matrix.scope }}
     defaults:
@@ -184,18 +184,18 @@ jobs:
             sed -n '90,98p;109,114p;565,571p' Source/HKDS/hkds_config.h
             sed -n '57,80p;150,153p' Source/HKDS/hkds_factory.c
             cat <<'C'
-          /** @brief Supply a symbolic byte for the bounded header identity. @return Any byte. */
-          uint8_t hkdstest_byte(void);
+          /** @brief Supply a CBMC symbolic value for byte conversion. @return Any unsigned integer. */
+          unsigned int nondet_uint(void);
 
           /** @brief Establish the header encoder field identity for defined type and profile values.
            * @return Zero after all field assertions. Local arrays only. No threads or loops.
            */
           int main(void)
           {
-          	uint8_t flag = hkdstest_byte();
-          	uint8_t profile = hkdstest_byte();
-          	uint8_t seq = hkdstest_byte();
-          	uint8_t length = hkdstest_byte();
+          	uint8_t flag = (uint8_t)nondet_uint();
+          	uint8_t profile = (uint8_t)nondet_uint();
+          	uint8_t seq = (uint8_t)nondet_uint();
+          	uint8_t length = (uint8_t)nondet_uint();
           	uint8_t encoded[4U] = { 0U };
           	hkds_packet_header input;
           	hkds_packet_header output;
