@@ -214,8 +214,8 @@
     }
   ],
   "review_totals": {
-    "pending": 56,
-    "scoped_accepted": 11,
+    "scoped_accepted": 24,
+    "pending": 43,
     "not_applicable": 3
   },
   "findings": [
@@ -230,6 +230,211 @@
       "status": "resolved",
       "scope": "Release build correction only. Three platform builds excluded from 42.",
       "verification_run": 51894122961
+    },
+    {
+      "id": "HKDS-NOTICE-01",
+      "status": "resolved",
+      "scope": "QRCS-PREL notices aligned across 16 production files. Source identity review only.",
+      "commit": "fa9e0672448dccfce415e3b4a427aa329ec403c3",
+      "previous_commit": "d51a8561edbc98c4feec24a27363abda1f351491",
+      "changes": {
+        "Source/HKDS/hkds_client.c": {
+          "before": "d2fd124640cfe71a53afc4e2b9cb3d0d2ceb1c60",
+          "after": "5581a08f3614c87283eb3485ba74551921950519",
+          "old_sha256": "1adb6fb9fcc8ee7d3c776a108bb0ed9d4e85b0ecd06656bc20ced59214ccc0a0",
+          "new_sha256": "3f75cef1938169817dab58e9f3b4346779aaf78b24755a6e720ea0996929efdd",
+          "line_delta": 51,
+          "assertion_line_references": 16,
+          "gcc14_O2_preprocessed_sha256": "945e11e5e5cd4998d6c57813d09682f73a40d0b626de9a050670699d04d9efef"
+        },
+        "Source/HKDS/hkds_factory.c": {
+          "before": "b6683bc8c29ac4ba9e4fac10db1f61da10f798f0",
+          "after": "8be7261439e9b51e53a68d2ddf1a54299871fdf9",
+          "old_sha256": "852bbd5c59fa9d307ee7396a04f3b85462186e5e3841b63c723a9f1cad6ab762",
+          "new_sha256": "4709616ae21d736ce61bc3e7c8a5c1ca4c557fb1fd3ac8538f957772dd0304e6",
+          "line_delta": 51,
+          "assertion_line_references": 0,
+          "gcc14_O2_preprocessed_sha256": "194146ba8fc1c36f426e9f8b1998c564bdd733ead8167542785cbaf5474fe6ef"
+        },
+        "Source/HKDS/hkds_queue.c": {
+          "before": "85e4a5ece82a7ca702797bd0b74338ea04b07b8c",
+          "after": "0348e2ffa90caa83ad298534759ffac4cb8bda93",
+          "old_sha256": "8585d93a14accc23455456d91e0a6572f429636bd867385aac2159d5b7c584fb",
+          "new_sha256": "3542480080c4e56bdaec14016e32b53e50f01f9a4fd24865ae9318ea69cfbe1b",
+          "line_delta": 51,
+          "assertion_line_references": 15,
+          "gcc14_O2_preprocessed_sha256": "fcc7099ec546f8ee9a062dacb77b613f146c58c7677b7c3678128a9c0b6bdf3a"
+        },
+        "Source/HKDS/hkds_selftest.c": {
+          "before": "846ef4ee0ad71ccb9b3d2863533dbb05fdd33547",
+          "after": "2c7f6b37262926c41d34ae1ff854c7ea20c32d67",
+          "old_sha256": "cc93beaeecad1dcdebe2d928233b3e5038e7be72c12e18a09e774cfa4717de0e",
+          "new_sha256": "e69af62eb4f6ab099d55ef82061bf7618432b566b85f50e75588f68e025da684",
+          "line_delta": 51,
+          "assertion_line_references": 0,
+          "gcc14_O2_preprocessed_sha256": "d6b1df5115e52fe8e034a8735f762c9e4871d9222261df5091549bc2a6e44f0a"
+        },
+        "Source/HKDS/hkds_server.c": {
+          "before": "08ed7a6c2a143b9f12abe2242c10717fb93d167c",
+          "after": "40b1d0060c829ffba6a5f8fbc8c0610aada3c441",
+          "old_sha256": "cba7547989fade3bbc61535d1adeaec3e015e412168c105810d2eb6a5975052f",
+          "new_sha256": "922670812ed55d1b5942c257ab7562a97a3b965cee7851149f0d9f8bc7d182d8",
+          "line_delta": 51,
+          "assertion_line_references": 34,
+          "gcc14_O2_preprocessed_sha256": "933fc40a7f04b0cd4efa33c38fdae8d44de38d2c3e50fafefc5511268e92f656"
+        },
+        "Source/HKDS/keccak.c": {
+          "before": "6428c6b18636cecbab01cea316eb81a5ced9d2e2",
+          "after": "5547a6f44025f1e23b7e5792e3870189b2ffbb89",
+          "old_sha256": "45ea649075ff6d0047355234259ab55c6a3884c2362d847adcf26b1bf08705f8",
+          "new_sha256": "9f18062ef5cbdbdc4230b58b8ba7a33502990932cd424b396f6b23796d9e90dd",
+          "line_delta": 51,
+          "assertion_line_references": 226,
+          "gcc14_O2_preprocessed_sha256": "4753eb46f74fcb845d89267d668bca94d31e05f2c60a31f66caf806d4d16025e"
+        },
+        "Source/HKDS/utils.c": {
+          "before": "a9de9b8826204cf6c14905baf0cc8336591e6c4d",
+          "after": "481e94043233312bcf63e27edcf4310346015de2",
+          "old_sha256": "df6b9788b867060427534cd67ffcbe0501994a5fc667a5a3a4c53bbe6295200b",
+          "new_sha256": "c96d13b10e898b1003b49b7fb72d1207d5c620b28221b655cf6b2839edd899e2",
+          "line_delta": 51,
+          "assertion_line_references": 28,
+          "gcc14_O2_preprocessed_sha256": "c97a64edde82353c30eeaab7514d46a2c2b27ecd59eed681267efa2e2e151c3e"
+        },
+        "Source/HKDS/utils.h": {
+          "before": "ca99025934f164856a79fd7155994fdf32c9ace2",
+          "after": "ca5651dca09e5b58a383a3360de5c913c6fdb3e1",
+          "old_sha256": "7435658348d13f8f0057a3358218cf9e882b59240f16970ad01499411c277566",
+          "new_sha256": "c19a472b65a9588d4509500371c5b197471233337de11ab1e905d0794d71b04a",
+          "line_delta": 12
+        }
+      }
+    }
+  ],
+  "original_review_totals": {
+    "pending": 56,
+    "scoped_accepted": 11,
+    "not_applicable": 3
+  },
+  "supplemental_review": [
+    {
+      "id": "TM-01",
+      "subject": "Assets: long-term credentials, ephemeral secrets, session keys, plaintext, metadata and persistent state",
+      "scope": "Asset inventory: server MDK, device EDK and DID, KSN, cache, tokens, transaction blocks, messages and tags. Persistent acceptance state resides with the deployment.",
+      "remaining": "Complete custody and compromise review.",
+      "basis": "Formal §§2.1–2.3, 8.2 and native client/server types.",
+      "disposition": "scoped_accepted"
+    },
+    {
+      "id": "TM-02",
+      "subject": "Trust boundaries: peers, applications, transport, storage, provisioning, trust anchors and dependencies",
+      "scope": "Native processing is separate from provisioning, transport framing and durable acceptance. The public TCP fixture supplies transport outside the library.",
+      "remaining": "Deployment trust and authorization contract.",
+      "basis": "Formal §§2.1, 8.2 and job 161248584044.",
+      "disposition": "scoped_accepted"
+    },
+    {
+      "id": "TM-06",
+      "subject": "Entropy, endpoint integrity, trusted provisioning and cryptographic assumptions",
+      "scope": "Server root material uses caller entropy. The hosted rejection case preserves destination fields. Trusted device installation is external.",
+      "remaining": "Entropy quality and trusted installation evidence.",
+      "basis": "hkds_server.c generate_mdk, formal §2.1 and job 161248584377.",
+      "disposition": "scoped_accepted"
+    },
+    {
+      "id": "TM-08",
+      "subject": "Recovery, rollback, restart, state divergence, credential revocation and persistence where applicable",
+      "scope": "External ledger owns stale-value rejection, monotonicity and restart policy. Retain native exhaustion checks separately.",
+      "remaining": "Recovery, persistence and revocation evidence.",
+      "basis": "Formal §8.2 and lifecycle results.",
+      "disposition": "scoped_accepted"
+    },
+    {
+      "id": "DR-01",
+      "subject": "Primitive and parameter suitability; profile identifiers and algorithm agility",
+      "scope": "Full-round default and three profile sizes agree. BDK, EDK and STK each 16/32/64 bytes, token response payload 32/48/80 bytes, 16-byte tag.",
+      "remaining": "Suitability and mode policy review.",
+      "basis": "Formal parameter table, specification §6 and hkds_config.h.",
+      "disposition": "scoped_accepted"
+    },
+    {
+      "id": "DR-04",
+      "subject": "Transcript completeness, canonical encoding, ordering and authentication",
+      "scope": "Four-byte header order matches the factory and valid wire checks. The 52-byte authenticated request is header, KSN, message and tag. Header framing is a caller responsibility.",
+      "remaining": "Ordering and complete binding review.",
+      "basis": "Formal §2.1, hkds_factory.c lines 56–73 at fa9e067 and interface results.",
+      "disposition": "scoped_accepted"
+    },
+    {
+      "id": "DR-05",
+      "subject": "Nonce/counter uniqueness, initialization, exhaustion and restart behavior",
+      "scope": "DID 12 bytes includes KID 4 bytes. KSN appends a big-endian 32-bit counter. Default multiplier four yields 42/34/18 entries. Client initialization and epoch evidence agree.",
+      "remaining": "Persistent restart and deployment uniqueness evidence.",
+      "basis": "Specification §§4.8–4.10 and cache table, formal §§2.1, 8.2, hkds_config.h and hkds_client.c.",
+      "disposition": "scoped_accepted"
+    },
+    {
+      "id": "SR-05",
+      "subject": "Entropy acquisition and failure propagation",
+      "scope": "Entropy callback refusal preserved all destination fields.",
+      "remaining": "Other entropy sources and propagation paths.",
+      "basis": "Run 52146908483",
+      "disposition": "scoped_accepted",
+      "actual_job_id": 161248584377
+    },
+    {
+      "id": "SR-09",
+      "subject": "Cleanup, error propagation and cancellation",
+      "scope": "Partial queue disposal reset observed dimensions.",
+      "remaining": "Complete failure cleanup and cancellation review.",
+      "basis": "Run 52146908483",
+      "disposition": "scoped_accepted",
+      "actual_job_id": 161248584377
+    },
+    {
+      "id": "SR-10",
+      "subject": "Concurrency, locks, races and deadlocks",
+      "scope": "GCC TSan reported no race during externally serialized queue use.",
+      "remaining": "OpenMP and wider synchronization review.",
+      "basis": "Run 52146908483",
+      "disposition": "scoped_accepted",
+      "actual_job_id": 161248584128
+    },
+    {
+      "id": "SR-11",
+      "subject": "Partial I/O, framing, disconnects and timeout semantics",
+      "scope": "Fixture-level TCP half-close and EOF on one local authenticated exchange.",
+      "remaining": "Caller framing, timeout and disconnect policy. No native transport implementation inferred.",
+      "basis": "Run 52146908483",
+      "disposition": "scoped_accepted",
+      "actual_job_id": 161248584044
+    },
+    {
+      "id": "AT-10",
+      "subject": "Allocation, entropy, thread and transport failures",
+      "scope": "Entropy refusal, outer allocation decline and partial allocation disposal with hosted ASan, UBSan and leak detection.",
+      "remaining": "Other failure postconditions and use of partially initialized state remain outside these observations.",
+      "basis": "Run 52146908483",
+      "disposition": "scoped_accepted",
+      "actual_job_id": 161248584377
+    },
+    {
+      "id": "AT-11",
+      "subject": "Concurrent operations, cancellation and destruction",
+      "scope": "Two participants completed 4096 exchanges each under one application mutex, with destruction after join.",
+      "remaining": "Other ownership models and OpenMP operations.",
+      "basis": "Run 52146908483",
+      "disposition": "scoped_accepted",
+      "actual_job_id": 161248584128
+    },
+    {
+      "id": "AT-15",
+      "subject": "Independent wire fixtures and peer interoperability",
+      "scope": "One SHAKE-256 IPv4 loopback exchange between processes with token issuance, authenticated client request, verified payload and EOF.",
+      "remaining": "No cross-host, independent implementation or broader transport claim.",
+      "basis": "Run 52146908483",
+      "disposition": "scoped_accepted",
+      "actual_job_id": 161248584044
     }
   ]
 }

@@ -141,7 +141,7 @@ The `HKDSTest` project provides comprehensive validation across seven test categ
 
 ## Assurance
 
-QRCS qualified the public native HKDS implementation across 42 GitHub-hosted jobs. The campaign recorded 272 executions of 34 named checks across the SHAKE-128, SHAKE-256 and SHAKE-512 profiles. The [assurance package](Assurance/README.md) documents scoped acceptance, platform coverage, verified results and the four open engineering decisions.
+All 46 GitHub-hosted public qualification jobs passed. The campaign recorded 277 executions of 39 named product checks across the SHAKE-128, SHAKE-256 and SHAKE-512 profiles. The [assurance package](Assurance/README.md) documents scoped acceptance, platform coverage, verified results and the four open engineering decisions.
 
 ---
 

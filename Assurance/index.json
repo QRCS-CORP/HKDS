@@ -13,12 +13,13 @@
     "commercial_scope": false
   },
   "totals": {
-    "runs": 13,
-    "jobs": 42,
-    "passed": 42,
-    "distinct_check_ids": 34,
-    "check_executions": 272,
-    "additional_internal_self_checks": 21
+    "runs": 14,
+    "jobs": 46,
+    "passed": 46,
+    "distinct_check_ids": 39,
+    "check_executions": 277,
+    "additional_internal_self_checks": 21,
+    "additional_tool_controls": 2
   },
   "runs": [
     {
@@ -111,6 +112,14 @@
       "jobs": 3,
       "checks": 12,
       "extract": "Results/52054577132.json"
+    },
+    {
+      "name": "Supplemental public qualification",
+      "run": 52146908483,
+      "jobs": 4,
+      "checks": 5,
+      "controls": 2,
+      "extract": "Results/52146908483.json"
     }
   ],
   "claims": "claims.json",
@@ -121,5 +130,20 @@
     "E2",
     "E3",
     "E4"
-  ]
+  ],
+  "original_totals": {
+    "runs": 13,
+    "jobs": 42,
+    "passed": 42,
+    "distinct_check_ids": 34,
+    "check_executions": 272,
+    "additional_internal_self_checks": 21
+  },
+  "evidence_update": {
+    "date": "2026-12-27",
+    "scope": "Supplemental observations and source correspondence. Original acceptance retained.",
+    "notice_commit": "fa9e0672448dccfce415e3b4a427aa329ec403c3",
+    "production_tree": "31e54d2579c04d481e1929a347c6e9ca9c4500f5",
+    "supplemental_run": 52146908483
+  }
 }

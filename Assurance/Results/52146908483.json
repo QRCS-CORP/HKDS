@@ -1,0 +1,357 @@
+{
+  "run": 52146908483,
+  "run_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52146908483",
+  "workflow": "https://github.com/QRCS-CORP/HKDS/blob/d51a8561edbc98c4feec24a27363abda1f351491/.github/workflows/hkds-pa-residual.yml",
+  "source": "https://github.com/QRCS-CORP/HKDS/tree/831b96b39c22f14c2af74b8147b20cf6d8d5cac8",
+  "evidence_type": "Verified artifact extracts",
+  "jobs": [
+    {
+      "job_id": "calibration",
+      "actual_job_id": 161248584253,
+      "attempt": 1,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52146908483/job/161248584253",
+      "baseline": "831b96b39c22f14c2af74b8147b20cf6d8d5cac8",
+      "artifact_id": 17991190503,
+      "artifact_sha256": "sha256:b2f5534c8fbe4995a530d9cf0abb1fc61c9ee191d13761db1ea18d15de62bb38",
+      "execution_status": "pass",
+      "test_ids": [],
+      "control_ids": [
+        "gcc14_line_branch_control"
+      ],
+      "tool_version": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+      "runner_image": "20261129.29.1",
+      "criteria": "GCC 14 at -O0 with gcov JSON. Require one executed and one unexecuted line plus branch counts 0 and 1. Compare actual tool builds before transfer. Synthetic control only.",
+      "verdicts": [
+        "gcc14_line_branch_control"
+      ],
+      "instrumentation": {},
+      "commands": [
+        {
+          "args": [
+            "gcc-14",
+            "--version"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "gcov-14",
+            "--version"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "gcc-14",
+            "-std=c11",
+            "-g",
+            "-O0",
+            "--coverage",
+            "-c",
+            "Assurance/Qualification/calibration.c"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "gcc-14",
+            "--coverage",
+            "calibration.o",
+            "-o",
+            "calibration"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "./calibration"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "gcov-14",
+            "--json-format",
+            "--branch-counts",
+            "--branch-probabilities",
+            "calibration.gcno"
+          ],
+          "exit": 0
+        }
+      ],
+      "observations": {
+        "control.log": [
+          "PASS selected arm"
+        ]
+      }
+    },
+    {
+      "job_id": "faults",
+      "actual_job_id": 161248584377,
+      "attempt": 1,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52146908483/job/161248584377",
+      "baseline": "831b96b39c22f14c2af74b8147b20cf6d8d5cac8",
+      "artifact_id": 17990569965,
+      "artifact_sha256": "sha256:187d3a31d5765781ad767a8179f06af26e2b6c7d7f38e1c861a229cdd0be10e0",
+      "execution_status": "pass",
+      "test_ids": [
+        "entropy preservation",
+        "allocation decline",
+        "partial disposal"
+      ],
+      "control_ids": [],
+      "tool_version": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+      "runner_image": "20261129.29.1",
+      "criteria": "SHAKE-256. Caller entropy failure preserves the destination. Outer allocation decline leaves an empty state. A queue with one missing slot is destroyed without use. Require ASan, UBSan and leak detection with clean exits. No claim of partial queue usability.",
+      "verdicts": [
+        "entropy preservation",
+        "allocation decline",
+        "partial disposal"
+      ],
+      "instrumentation": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1"
+      },
+      "commands": [
+        {
+          "args": [
+            "gcc-14",
+            "--version"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "gcov-14",
+            "--version"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "gcc-14",
+            "-std=c11",
+            "-g",
+            "-ISource/HKDS",
+            "-O1",
+            "-fno-omit-frame-pointer",
+            "-no-pie",
+            "-fsanitize=address,undefined",
+            "-fno-sanitize-recover=all",
+            "-Wl,--wrap=utils_memory_aligned_alloc",
+            "Source/HKDS/hkds_client.c",
+            "Source/HKDS/hkds_factory.c",
+            "Source/HKDS/hkds_queue.c",
+            "Source/HKDS/hkds_selftest.c",
+            "Source/HKDS/hkds_server.c",
+            "Source/HKDS/keccak.c",
+            "Source/HKDS/utils.c",
+            "Assurance/Qualification/faults.c",
+            "-o",
+            "faults"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "./faults"
+          ],
+          "exit": 0
+        }
+      ],
+      "observations": {
+        "contracts.log": [
+          "HKDS public failure contracts",
+          "PASS entropy preservation",
+          "PASS allocation decline",
+          "PASS partial disposal",
+          "Passed 3 of 3 checks."
+        ]
+      }
+    },
+    {
+      "job_id": "synchronized",
+      "actual_job_id": 161248584128,
+      "attempt": 1,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52146908483/job/161248584128",
+      "baseline": "831b96b39c22f14c2af74b8147b20cf6d8d5cac8",
+      "artifact_id": 17990912222,
+      "artifact_sha256": "sha256:9044fc336f25acfffab0173335ca70ea74c215eee2d9942931e7bb7c01feefb7",
+      "execution_status": "pass",
+      "test_ids": [
+        "synchronized_ownership"
+      ],
+      "control_ids": [
+        "synchronized_clean"
+      ],
+      "tool_version": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+      "runner_image": "20261129.29.1",
+      "criteria": "GCC 14 TSan. Require exact mutex counter control and two participants performing 4096 externally serialized exchanges each. TSan initialization failure is inconclusive. No OpenMP or unsynchronized sharing credit. Compare compiler runtime before any H-03 transfer.",
+      "verdicts": [
+        "synchronized_clean",
+        "synchronized_ownership"
+      ],
+      "instrumentation": {
+        "TSAN_OPTIONS": "halt_on_error=1:exitcode=66"
+      },
+      "commands": [
+        {
+          "args": [
+            "gcc-14",
+            "--version"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "gcov-14",
+            "--version"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "gcc-14",
+            "-std=c11",
+            "-g",
+            "-ISource/HKDS",
+            "-O1",
+            "-pthread",
+            "-fsanitize=thread",
+            "-fno-omit-frame-pointer",
+            "-no-pie",
+            "Source/HKDS/utils.c",
+            "Source/HKDS/hkds_queue.c",
+            "Assurance/Qualification/synchronized.c",
+            "-o",
+            "synchronized"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "gcc-14",
+            "-std=c11",
+            "-O1",
+            "-g",
+            "-pthread",
+            "-fsanitize=thread",
+            "-no-pie",
+            "Assurance/Qualification/control.c",
+            "-o",
+            "control"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "./control"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "./synchronized"
+          ],
+          "exit": 0
+        }
+      ],
+      "observations": {
+        "control.log": [
+          "PASS synchronized control"
+        ],
+        "threads.log": [
+          "HKDS synchronized queue ownership",
+          "PASS synchronized ownership",
+          "Passed 1 of 1 checks."
+        ]
+      }
+    },
+    {
+      "job_id": "loopback",
+      "actual_job_id": 161248584044,
+      "attempt": 1,
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52146908483/job/161248584044",
+      "baseline": "831b96b39c22f14c2af74b8147b20cf6d8d5cac8",
+      "artifact_id": 17990214255,
+      "artifact_sha256": "sha256:c0539bcf51da5626b729eafd4db1f0b4d0ce4adfbe9bcb995e323e469d29cf37",
+      "execution_status": "pass",
+      "test_ids": [
+        "tcp4_authenticated_exchange"
+      ],
+      "control_ids": [],
+      "tool_version": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+      "runner_image": "20261129.29.1",
+      "criteria": "SHAKE-256. Three endpoint processes share a TCP IPv4 loopback connection. Require issuance, authenticated request, payload verification, half-close and EOF. Same implementation. No cross-host or independent conformance credit.",
+      "verdicts": [
+        "tcp4_authenticated_exchange"
+      ],
+      "instrumentation": {},
+      "commands": [
+        {
+          "args": [
+            "gcc-14",
+            "--version"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "gcov-14",
+            "--version"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "gcc-14",
+            "-std=c11",
+            "-g",
+            "-ISource/HKDS",
+            "-O2",
+            "-mno-avx",
+            "Source/HKDS/hkds_client.c",
+            "Source/HKDS/hkds_factory.c",
+            "Source/HKDS/hkds_queue.c",
+            "Source/HKDS/hkds_selftest.c",
+            "Source/HKDS/hkds_server.c",
+            "Source/HKDS/keccak.c",
+            "Source/HKDS/utils.c",
+            "Assurance/Tests/hkds_endpoint.c",
+            "-o",
+            "loopback"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "./loopback",
+            "issue"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "./loopback",
+            "send"
+          ],
+          "exit": 0
+        },
+        {
+          "args": [
+            "./loopback",
+            "receive"
+          ],
+          "exit": 0
+        }
+      ],
+      "observations": {
+        "roles.log": [
+          "PASS endpoint issue",
+          "PASS endpoint send",
+          "PASS endpoint receive"
+        ]
+      }
+    }
+  ]
+}

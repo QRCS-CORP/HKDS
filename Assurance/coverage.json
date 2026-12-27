@@ -605,5 +605,7 @@
     "lines": 95,
     "branches": 90
   },
-  "status": "Measured. H-05 and feasibility review open under E2."
+  "status": "H-05 accepted for recorded GCC 14.2.0 and gcov 14.2.0. Branch feasibility and threshold remain open under E2.",
+  "calibration_run": 52146908483,
+  "line_reference": "Before fa9e067. Add 51 to each C source line for the notice-only revision. No supplemental production counters."
 }
