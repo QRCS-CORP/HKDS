@@ -1,0 +1,81 @@
+{
+  "scope": "HKDS public supplemental functional evidence",
+  "status": "frozen",
+  "previous_jobs_preserved": 42,
+  "previous_jobs_repeated": 0,
+  "production_baseline": "b11ec44854ba3d41f5d4b652c4f2ec8307de1ea0",
+  "production_tree": "f96a052536276433dbca93f52e1e918a5e397051",
+  "workflow": ".github/workflows/hkds-pa-residual.yml",
+  "runner": "ubuntu-24.04",
+  "compiler": "gcc-14",
+  "trigger": "workflow_dispatch",
+  "retention_days": 30,
+  "artifacts": "hkds-residual-<id>-<run>-<attempt> with results.json, logs and SHA256SUMS. Calibration includes raw gcov JSON.",
+  "review": "Verify commands, source digests, individual verdicts, diagnostics and artifact digests. No automatic analytical acceptance. E1 through E4 remain open. No private execution.",
+  "jobs": [
+    {
+      "id": "calibration",
+      "requirements": [
+        "H-05"
+      ],
+      "checks": [
+        "gcc14_line_branch_control"
+      ],
+      "acceptance": "GCC 14 at -O0 with gcov JSON. Require one executed and one unexecuted line plus branch counts 0 and 1. Compare actual tool builds before transfer. Synthetic control only.",
+      "command": "python3 Assurance/Qualification/qualify.py calibration",
+      "expected_minutes": 2,
+      "timeout_minutes": 10,
+      "profile": "synthetic"
+    },
+    {
+      "id": "faults",
+      "requirements": [
+        "AT-10",
+        "SR-05",
+        "SR-09"
+      ],
+      "checks": [
+        "entropy preservation",
+        "allocation decline",
+        "partial disposal"
+      ],
+      "acceptance": "SHAKE-256. Caller entropy failure preserves the destination. Outer allocation decline leaves an empty state. A queue with one missing slot is destroyed without use. Require ASan, UBSan and leak detection with clean exits. No claim of partial queue usability.",
+      "command": "python3 Assurance/Qualification/qualify.py faults",
+      "expected_minutes": 2,
+      "timeout_minutes": 10,
+      "profile": "default"
+    },
+    {
+      "id": "synchronized",
+      "requirements": [
+        "H-03",
+        "AT-11",
+        "SR-10"
+      ],
+      "checks": [
+        "synchronized_clean",
+        "synchronized_ownership"
+      ],
+      "acceptance": "GCC 14 TSan. Require exact mutex counter control and two participants performing 4096 externally serialized exchanges each. TSan initialization failure is inconclusive. No OpenMP or unsynchronized sharing credit. Compare compiler runtime before any H-03 transfer.",
+      "command": "python3 Assurance/Qualification/qualify.py synchronized",
+      "expected_minutes": 2,
+      "timeout_minutes": 10,
+      "profile": "default"
+    },
+    {
+      "id": "loopback",
+      "requirements": [
+        "AT-15",
+        "SR-11"
+      ],
+      "checks": [
+        "tcp4_authenticated_exchange"
+      ],
+      "acceptance": "SHAKE-256. Three endpoint processes share a TCP IPv4 loopback connection. Require issuance, authenticated request, payload verification, half-close and EOF. Same implementation. No cross-host or independent conformance credit.",
+      "command": "python3 Assurance/Qualification/qualify.py loopback",
+      "expected_minutes": 2,
+      "timeout_minutes": 10,
+      "profile": "default"
+    }
+  ]
+}
