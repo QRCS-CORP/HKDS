@@ -1,0 +1,48 @@
+name: HKDS public residual qualification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  residual:
+    name: HKDS public / ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [calibration, faults, synchronized, loopback]
+    env:
+      SOURCE: 831b96b39c22f14c2af74b8147b20cf6d8d5cac8
+      CASE: ${{ matrix.case }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Verify immutable inputs and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD:Source/HKDS)" = f96a052536276433dbca93f52e1e918a5e397051
+          (cd Assurance && sha256sum -c SHA256SUMS)
+          if ! command -v gcc-14 || ! command -v gcov-14; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-14
+          fi
+          test "$(gcc-14 -dumpversion)" = 14
+      - name: Run only the selected residual case
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 Assurance/Qualification/qualify.py "$CASE"
+          (cd evidence && sha256sum -c SHA256SUMS)
+      - name: Retain qualification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hkds-residual-${{ matrix.case }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
