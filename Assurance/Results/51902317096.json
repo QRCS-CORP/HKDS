@@ -1,0 +1,243 @@
+{
+  "run": 51902317096,
+  "run_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/51902317096",
+  "workflow": "https://github.com/QRCS-CORP/HKDS/blob/26d6ee2d1cc388cbc063659bb7f646dcc4ac0c8d/.github/workflows/hkds-pa-interfaces.yml",
+  "source": "https://github.com/QRCS-CORP/HKDS/tree/202f1daa9a395da1901f7e15b34277cc5578253c",
+  "evidence_type": "Verified artifact extracts",
+  "jobs": [
+    {
+      "job_id": "interfaces-128",
+      "actual_job_id": 160468409814,
+      "attempt": 1,
+      "baseline": "202f1daa9a395da1901f7e15b34277cc5578253c",
+      "tool_version": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+      "test_ids": [
+        "client_message",
+        "client_token",
+        "server_message",
+        "server_token",
+        "administrative_message",
+        "error_message",
+        "queue"
+      ],
+      "execution_status": "pass",
+      "artifact_sha256": "sha256:d705810b5c6254a8d09095acf277890629b8cfd5e1c8fda4f0c6e55468b42879",
+      "artifact_id": 17893303682,
+      "profile": "128",
+      "configuration_sha256": "a28a3fb84f11aa3ef7f8dc299dbc35904f75f4a2a41b5042858457997449c2e8",
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/51902317096/job/160468409814",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+      "verdicts": [
+        "PASS client_message",
+        "PASS client_token",
+        "PASS server_message",
+        "PASS server_token",
+        "PASS administrative_message",
+        "PASS error_message",
+        "PASS queue"
+      ],
+      "runner_image": "20261129.29.1",
+      "commands": [
+        [
+          "gcc-14",
+          "-std=c11",
+          "-g",
+          "-Istage/HKDS",
+          "-O0",
+          "--coverage",
+          "-c",
+          "stage/HKDS/hkds_client.c",
+          "stage/HKDS/hkds_factory.c",
+          "stage/HKDS/hkds_queue.c",
+          "stage/HKDS/hkds_selftest.c",
+          "stage/HKDS/hkds_server.c",
+          "stage/HKDS/keccak.c",
+          "stage/HKDS/utils.c",
+          "Assurance/Tests/hkds_interfaces.c"
+        ],
+        [
+          "gcc-14",
+          "-O0",
+          "--coverage",
+          "hkds_client.o",
+          "hkds_factory.o",
+          "hkds_queue.o",
+          "hkds_selftest.o",
+          "hkds_server.o",
+          "keccak.o",
+          "utils.o",
+          "hkds_interfaces.o",
+          "-o",
+          "hkds-suite"
+        ]
+      ],
+      "instrumentation": {},
+      "exit_code": 0,
+      "binary_sha256": "c35acc63fa5c6914a985d38ab193a49f09960be9f44e320e7c625909db7eea79",
+      "gcov_totals": {
+        "lines": 3991,
+        "lines_hit": 313,
+        "branches": 1154,
+        "branches_hit": 84,
+        "line_target_met": false,
+        "branch_target_met": false
+      }
+    },
+    {
+      "job_id": "interfaces-256",
+      "actual_job_id": 160468410176,
+      "attempt": 1,
+      "baseline": "202f1daa9a395da1901f7e15b34277cc5578253c",
+      "tool_version": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+      "test_ids": [
+        "client_message",
+        "client_token",
+        "server_message",
+        "server_token",
+        "administrative_message",
+        "error_message",
+        "queue"
+      ],
+      "execution_status": "pass",
+      "artifact_sha256": "sha256:58026eb8092c948786211afd84eec26d5009bd5c19fbc2c772b46c7f2e2f9284",
+      "artifact_id": 17894580174,
+      "profile": "256",
+      "configuration_sha256": "fe6d7a9d5e0049664ae888697f1e2c111169598d3d27c5914fae3af71a3f7748",
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/51902317096/job/160468410176",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+      "verdicts": [
+        "PASS client_message",
+        "PASS client_token",
+        "PASS server_message",
+        "PASS server_token",
+        "PASS administrative_message",
+        "PASS error_message",
+        "PASS queue"
+      ],
+      "runner_image": "20261129.29.1",
+      "commands": [
+        [
+          "gcc-14",
+          "-std=c11",
+          "-g",
+          "-Istage/HKDS",
+          "-O0",
+          "--coverage",
+          "-c",
+          "stage/HKDS/hkds_client.c",
+          "stage/HKDS/hkds_factory.c",
+          "stage/HKDS/hkds_queue.c",
+          "stage/HKDS/hkds_selftest.c",
+          "stage/HKDS/hkds_server.c",
+          "stage/HKDS/keccak.c",
+          "stage/HKDS/utils.c",
+          "Assurance/Tests/hkds_interfaces.c"
+        ],
+        [
+          "gcc-14",
+          "-O0",
+          "--coverage",
+          "hkds_client.o",
+          "hkds_factory.o",
+          "hkds_queue.o",
+          "hkds_selftest.o",
+          "hkds_server.o",
+          "keccak.o",
+          "utils.o",
+          "hkds_interfaces.o",
+          "-o",
+          "hkds-suite"
+        ]
+      ],
+      "instrumentation": {},
+      "exit_code": 0,
+      "binary_sha256": "ccc59c842c79000d07ea6f6445828fd81d9d8304384781a2b64e81ce2848bda2",
+      "gcov_totals": {
+        "lines": 3991,
+        "lines_hit": 313,
+        "branches": 1154,
+        "branches_hit": 84,
+        "line_target_met": false,
+        "branch_target_met": false
+      }
+    },
+    {
+      "job_id": "interfaces-512",
+      "actual_job_id": 160468410195,
+      "attempt": 1,
+      "baseline": "202f1daa9a395da1901f7e15b34277cc5578253c",
+      "tool_version": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+      "test_ids": [
+        "client_message",
+        "client_token",
+        "server_message",
+        "server_token",
+        "administrative_message",
+        "error_message",
+        "queue"
+      ],
+      "execution_status": "pass",
+      "artifact_sha256": "sha256:b781c7c210279d783bd7664a690585122f4ffb8846470397354d38b2ed45b3c0",
+      "artifact_id": 17893079640,
+      "profile": "512",
+      "configuration_sha256": "6309b192881c5c461cb49e0f7e291b2d540db3c566b3666c8fd6dc8f415c5824",
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/51902317096/job/160468410195",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+      "verdicts": [
+        "PASS client_message",
+        "PASS client_token",
+        "PASS server_message",
+        "PASS server_token",
+        "PASS administrative_message",
+        "PASS error_message",
+        "PASS queue"
+      ],
+      "runner_image": "20261129.29.1",
+      "commands": [
+        [
+          "gcc-14",
+          "-std=c11",
+          "-g",
+          "-Istage/HKDS",
+          "-O0",
+          "--coverage",
+          "-c",
+          "stage/HKDS/hkds_client.c",
+          "stage/HKDS/hkds_factory.c",
+          "stage/HKDS/hkds_queue.c",
+          "stage/HKDS/hkds_selftest.c",
+          "stage/HKDS/hkds_server.c",
+          "stage/HKDS/keccak.c",
+          "stage/HKDS/utils.c",
+          "Assurance/Tests/hkds_interfaces.c"
+        ],
+        [
+          "gcc-14",
+          "-O0",
+          "--coverage",
+          "hkds_client.o",
+          "hkds_factory.o",
+          "hkds_queue.o",
+          "hkds_selftest.o",
+          "hkds_server.o",
+          "keccak.o",
+          "utils.o",
+          "hkds_interfaces.o",
+          "-o",
+          "hkds-suite"
+        ]
+      ],
+      "instrumentation": {},
+      "exit_code": 0,
+      "binary_sha256": "d8f3ec59893af273409ea7bedbf9a7a3d34cd992d60bd2782b2466f1cc0a914a",
+      "gcov_totals": {
+        "lines": 3991,
+        "lines_hit": 313,
+        "branches": 1154,
+        "branches_hit": 84,
+        "line_target_met": false,
+        "branch_target_met": false
+      }
+    }
+  ]
+}

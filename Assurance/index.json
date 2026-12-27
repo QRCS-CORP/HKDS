@@ -1,0 +1,125 @@
+{
+  "schema_version": "1.1",
+  "campaign_id": "HKDS-PA",
+  "stage": "PA-05",
+  "standard": "QRCS-PSAAS-1.1",
+  "acceptance": {
+    "disposition": "scoped_accepted",
+    "authority": "John Underhill, QRCS",
+    "date": "2026-12-26",
+    "scope": "Public native HKDS functional qualification at the recorded source revisions and configurations",
+    "baseline": "c7ce3a386617c84c13f06a2b2c35b33c193fe66f",
+    "full_acceptance": "blocked",
+    "commercial_scope": false
+  },
+  "totals": {
+    "runs": 13,
+    "jobs": 42,
+    "passed": 42,
+    "distinct_check_ids": 34,
+    "check_executions": 272,
+    "additional_internal_self_checks": 21
+  },
+  "runs": [
+    {
+      "name": "Native platforms and OpenMP",
+      "run": 51890585041,
+      "jobs": 6,
+      "checks": 44,
+      "extract": "Results/51890585041.json"
+    },
+    {
+      "name": "ASan, UBSan and leak detection",
+      "run": 51898410338,
+      "jobs": 3,
+      "checks": 21,
+      "extract": "Results/51898410338.json"
+    },
+    {
+      "name": "Default coverage",
+      "run": 51898423316,
+      "jobs": 3,
+      "checks": 21,
+      "extract": "Results/51898423316.json"
+    },
+    {
+      "name": "Packet formats and FIFO",
+      "run": 51902317096,
+      "jobs": 3,
+      "checks": 21,
+      "extract": "Results/51902317096.json"
+    },
+    {
+      "name": "AVX2 and AVX-512",
+      "run": 51902331656,
+      "jobs": 2,
+      "checks": 18,
+      "extract": "Results/51902331656.json"
+    },
+    {
+      "name": "Utility operations",
+      "run": 52009288672,
+      "jobs": 3,
+      "checks": 15,
+      "extract": "Results/52009288672.json"
+    },
+    {
+      "name": "Unrolled permutation",
+      "run": 52009269646,
+      "jobs": 3,
+      "checks": 21,
+      "extract": "Results/52009269646.json"
+    },
+    {
+      "name": "Counter, cache and device lifecycle",
+      "run": 52014128637,
+      "jobs": 3,
+      "checks": 9,
+      "extract": "Results/52014128637.json"
+    },
+    {
+      "name": "Extended vector profiles",
+      "run": 52014143385,
+      "jobs": 4,
+      "checks": 36,
+      "extract": "Results/52014143385.json"
+    },
+    {
+      "name": "cSHAKE and KMAC comparisons",
+      "run": 52026400137,
+      "jobs": 3,
+      "checks": 8,
+      "extract": "Results/52026400137.json"
+    },
+    {
+      "name": "Instrumented interface and lifecycle checks",
+      "run": 52026414982,
+      "jobs": 3,
+      "checks": 37,
+      "extract": "Results/52026414982.json"
+    },
+    {
+      "name": "Cross-build endpoints",
+      "run": 52054602001,
+      "jobs": 3,
+      "checks": 9,
+      "extract": "Results/52054602001.json"
+    },
+    {
+      "name": "API contracts",
+      "run": 52054577132,
+      "jobs": 3,
+      "checks": 12,
+      "extract": "Results/52054577132.json"
+    }
+  ],
+  "claims": "claims.json",
+  "coverage": "coverage.json",
+  "integrity": "SHA256SUMS",
+  "open_decisions": [
+    "E1",
+    "E2",
+    "E3",
+    "E4"
+  ]
+}

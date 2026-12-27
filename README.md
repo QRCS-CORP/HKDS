@@ -32,6 +32,7 @@
 - [Protocol Design](#protocol-design)
 - [Key Derivation Chain](#key-derivation-chain)
 - [Test Suite](#test-suite)
+- [Assurance](#assurance)
 - [Project Structure](#project-structure)
 - [Building](#building)
   - [Prerequisites](#prerequisites)
@@ -135,6 +136,12 @@ The `HKDSTest` project provides comprehensive validation across seven test categ
 | **Stress Tests** | Sustained full-protocol execution to assess stability under load |
 | **SIMD / Parallel Tests** | Equivalence checks between vectorised (x8, x64) and scalar implementations |
 | **Benchmark Tests** | Timing measurements for cryptographic primitives and complete protocol operations |
+
+---
+
+## Assurance
+
+QRCS qualified the public native HKDS implementation across 42 GitHub-hosted jobs. The campaign recorded 272 executions of 34 named checks across the SHAKE-128, SHAKE-256 and SHAKE-512 profiles. The [assurance package](Assurance/README.md) documents scoped acceptance, platform coverage, verified results and the four open engineering decisions.
 
 ---
 

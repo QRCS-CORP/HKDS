@@ -1,0 +1,235 @@
+{
+  "properties": [
+    {
+      "id": "SR-01",
+      "subject": "Input validation, packet bounds, canonical parsing",
+      "disposition": "scoped_accepted",
+      "scope": "Valid fixed-size packet fields and serialization in the recorded interfaces.",
+      "job_ids": [
+        "interfaces-128",
+        "interfaces-256",
+        "interfaces-512"
+      ],
+      "remaining": "General input validation and malformed records."
+    },
+    {
+      "id": "SR-02",
+      "subject": "Integer overflow, conversions, shifts and size arithmetic",
+      "disposition": "scoped_accepted",
+      "scope": "Recorded carry and conversion checks and observed UBSan results.",
+      "job_ids": [
+        "sanitizers-128",
+        "sanitizers-256",
+        "sanitizers-512",
+        "utilities-scalar",
+        "utilities-avx2",
+        "utilities-avx512",
+        "runtime-128",
+        "runtime-256",
+        "runtime-512"
+      ],
+      "remaining": "Complete size, shift and conversion review."
+    },
+    {
+      "id": "SR-03",
+      "subject": "Allocation, ownership, aliasing and lifetime",
+      "disposition": "scoped_accepted",
+      "scope": "Selected instrumented lifecycles completed without reported memory or leak diagnostics.",
+      "job_ids": [
+        "sanitizers-128",
+        "sanitizers-256",
+        "sanitizers-512",
+        "runtime-128",
+        "runtime-256",
+        "runtime-512"
+      ],
+      "remaining": "Ownership, aliasing and failed allocation review."
+    },
+    {
+      "id": "SR-06",
+      "subject": "Cryptographic API parameters, return values and domain separation",
+      "disposition": "scoped_accepted",
+      "scope": "Functional agreement for selected scalar, incremental and vector API calls.",
+      "job_ids": [
+        "unrolled-128",
+        "unrolled-256",
+        "unrolled-512",
+        "interop-scalar",
+        "interop-avx2",
+        "interop-avx512"
+      ],
+      "remaining": "Complete parameter, return-value and domain review."
+    },
+    {
+      "id": "SR-08",
+      "subject": "State transitions, counters, replay and failure atomicity",
+      "disposition": "scoped_accepted",
+      "scope": "Observed epoch change and terminal counter behavior.",
+      "job_ids": [
+        "lifecycle-128",
+        "lifecycle-256",
+        "lifecycle-512"
+      ],
+      "remaining": "Durable state and failure atomicity."
+    },
+    {
+      "id": "SR-14",
+      "subject": "Platform behavior, ABI and portability",
+      "disposition": "scoped_accepted",
+      "scope": "Recorded native OS builds and named software and accelerated configurations only.",
+      "job_ids": [
+        "ubuntu-24.04-128-native",
+        "ubuntu-24.04-256-native",
+        "ubuntu-24.04-512-native",
+        "ubuntu-24.04-256-openmp",
+        "windows-2022-256-native",
+        "macos-15-256-native",
+        "accelerated-avx2",
+        "accelerated-avx512",
+        "utilities-scalar",
+        "utilities-avx2",
+        "utilities-avx512",
+        "extended-128-avx2",
+        "extended-128-avx512",
+        "extended-512-avx2",
+        "extended-512-avx512",
+        "interop-scalar",
+        "interop-avx2",
+        "interop-avx512"
+      ],
+      "remaining": "Unexercised OS/profile combinations and general ABI portability."
+    },
+    {
+      "id": "AT-01",
+      "subject": "Valid lifecycle and boundary sizes",
+      "disposition": "scoped_accepted",
+      "scope": "Named known-answer, cycle, stress, wire and cache renewal checks.",
+      "job_ids": [
+        "ubuntu-24.04-128-native",
+        "ubuntu-24.04-256-native",
+        "ubuntu-24.04-512-native",
+        "ubuntu-24.04-256-openmp",
+        "windows-2022-256-native",
+        "macos-15-256-native",
+        "coverage-128",
+        "coverage-256",
+        "coverage-512",
+        "sanitizers-128",
+        "sanitizers-256",
+        "sanitizers-512",
+        "interfaces-128",
+        "interfaces-256",
+        "interfaces-512",
+        "accelerated-avx2",
+        "accelerated-avx512",
+        "unrolled-128",
+        "unrolled-256",
+        "unrolled-512",
+        "lifecycle-128",
+        "lifecycle-256",
+        "lifecycle-512",
+        "extended-128-avx2",
+        "extended-128-avx512",
+        "extended-512-avx2",
+        "extended-512-avx512"
+      ],
+      "remaining": "Sizes and states beyond fixture assertions."
+    },
+    {
+      "id": "AT-03",
+      "subject": "Invalid signatures, tags and credentials",
+      "disposition": "scoped_accepted",
+      "scope": "Token rejection with cleared output and empty cache.",
+      "job_ids": [
+        "contracts-128",
+        "contracts-256",
+        "contracts-512"
+      ],
+      "remaining": "Message-tag rejection, release behavior and credential policy beyond this fixture."
+    },
+    {
+      "id": "AT-12",
+      "subject": "Resource exhaustion and repeated lifecycle",
+      "disposition": "scoped_accepted",
+      "scope": "Stress, FIFO, capacity, empty read, partial extraction and x8 length status.",
+      "job_ids": [
+        "contracts-128",
+        "contracts-256",
+        "contracts-512"
+      ],
+      "remaining": "Resource failure handling and output behavior beyond observed status."
+    },
+    {
+      "id": "AT-14",
+      "subject": "Counter exhaustion and restart",
+      "disposition": "scoped_accepted",
+      "scope": "Final counter, blocked refill, epoch renewal and observed last-slot rejection.",
+      "job_ids": [
+        "lifecycle-128",
+        "lifecycle-256",
+        "lifecycle-512",
+        "contracts-128",
+        "contracts-256",
+        "contracts-512"
+      ],
+      "remaining": "Restart persistence and attribution of the last-slot rejection."
+    },
+    {
+      "id": "AT-15",
+      "subject": "Independent wire fixtures and peer interoperability",
+      "disposition": "scoped_accepted",
+      "scope": "Compact and unrolled builds exchanged a server token and authenticated client request, with matching packet digests across build assignments.",
+      "job_ids": [
+        "endpoints-128",
+        "endpoints-256",
+        "endpoints-512"
+      ],
+      "remaining": "Separate implementation conformance and reverse application traffic."
+    }
+  ],
+  "decisions": [
+    {
+      "id": "E1",
+      "status": "open",
+      "decision": "Approve source, specification and deployment correspondence",
+      "owner": "Implementation and design reviewers"
+    },
+    {
+      "id": "E2",
+      "status": "open",
+      "decision": "Accept tool equivalence and feasible coverage denominator",
+      "owner": "Shared toolchain and coverage maintainers"
+    },
+    {
+      "id": "E3",
+      "status": "open",
+      "decision": "Determine completion of applicable runtime and platform obligations",
+      "owner": "Qualification engineering"
+    },
+    {
+      "id": "E4",
+      "status": "open",
+      "decision": "Accept applicable formal, bounded, timing and compiled-code evidence",
+      "owner": "Formal and analytical reviewers"
+    }
+  ],
+  "review_totals": {
+    "pending": 56,
+    "scoped_accepted": 11,
+    "not_applicable": 3
+  },
+  "findings": [
+    {
+      "id": "HKDS-MAC-01",
+      "status": "resolved",
+      "scope": "macOS build compatibility and native execution",
+      "verification_run": 51890585041
+    },
+    {
+      "id": "HKDS-BUILD-01",
+      "status": "resolved",
+      "scope": "Release build correction only. Three platform builds excluded from 42.",
+      "verification_run": 51894122961
+    }
+  ]
+}

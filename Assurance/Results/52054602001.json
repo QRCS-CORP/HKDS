@@ -1,0 +1,267 @@
+{
+  "run": 52054602001,
+  "run_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52054602001",
+  "workflow": "https://github.com/QRCS-CORP/HKDS/blob/c7ce3a386617c84c13f06a2b2c35b33c193fe66f/.github/workflows/hkds-pa-endpoints.yml",
+  "source": "https://github.com/QRCS-CORP/HKDS/tree/28c04d03380b959567b39bcd2a2f0ab1d33027b9",
+  "evidence_type": "Verified artifact extracts",
+  "jobs": [
+    {
+      "job_id": "endpoints-128",
+      "actual_job_id": 160953341744,
+      "attempt": 1,
+      "baseline": "28c04d03380b959567b39bcd2a2f0ab1d33027b9",
+      "tool_version": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+      "test_ids": [
+        "compact_server",
+        "unrolled_server",
+        "packet_agreement"
+      ],
+      "execution_status": "pass",
+      "artifact_sha256": "sha256:c3af4d9510be55fb1007e44a045bcf145ec2c4e9b7d651e38aa1f28db8ed4f85",
+      "artifact_id": 17953726877,
+      "profile": "128",
+      "configuration_sha256": "a28a3fb84f11aa3ef7f8dc299dbc35904f75f4a2a41b5042858457997449c2e8",
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52054602001/job/160953341744",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+      "verdicts": [
+        "compact_server",
+        "unrolled_server",
+        "packet_agreement"
+      ],
+      "builds": {
+        "compact": {
+          "command": [
+            "gcc-14",
+            "-std=c11",
+            "-Istage/HKDS",
+            "-O2",
+            "-mno-avx",
+            "stage/HKDS/hkds_client.c",
+            "stage/HKDS/hkds_factory.c",
+            "stage/HKDS/hkds_queue.c",
+            "stage/HKDS/hkds_selftest.c",
+            "stage/HKDS/hkds_server.c",
+            "stage/HKDS/keccak.c",
+            "stage/HKDS/utils.c",
+            "Assurance/Tests/hkds_endpoint.c",
+            "-o",
+            "compact"
+          ],
+          "sha256": "f18a81c40681199db19cb921204bfea1107f5528ddd8a879982eb4762b1265b2"
+        },
+        "unrolled": {
+          "command": [
+            "gcc-14",
+            "-std=c11",
+            "-Istage/HKDS",
+            "-O3",
+            "-mno-avx",
+            "-DHKDS_KECCAK_UNROLLED_PERMUTATION",
+            "stage/HKDS/hkds_client.c",
+            "stage/HKDS/hkds_factory.c",
+            "stage/HKDS/hkds_queue.c",
+            "stage/HKDS/hkds_selftest.c",
+            "stage/HKDS/hkds_server.c",
+            "stage/HKDS/keccak.c",
+            "stage/HKDS/utils.c",
+            "Assurance/Tests/hkds_endpoint.c",
+            "-o",
+            "unrolled"
+          ],
+          "sha256": "e90f5bb9af553b20c381ec86b23e8ae7a7c9f533df1b30c7346e360ddd892255"
+        }
+      },
+      "packet_agreement": {
+        "compact_server": {
+          "token": "515610b2e4bac40f2f33eebf3c74f2b2371ba35dd1f0589eca4a266beb9b0b16",
+          "request": "248e1feb4e0264b77837d381fb318c6d42bd3d9c6d6f7373c22e9aa691fcb6e8"
+        },
+        "unrolled_server": {
+          "token": "515610b2e4bac40f2f33eebf3c74f2b2371ba35dd1f0589eca4a266beb9b0b16",
+          "request": "248e1feb4e0264b77837d381fb318c6d42bd3d9c6d6f7373c22e9aa691fcb6e8"
+        },
+        "passed": true
+      },
+      "role_log": [
+        "compact PASS endpoint issue",
+        "unrolled PASS endpoint send",
+        "compact PASS endpoint receive",
+        "unrolled PASS endpoint issue",
+        "compact PASS endpoint send",
+        "unrolled PASS endpoint receive"
+      ]
+    },
+    {
+      "job_id": "endpoints-256",
+      "actual_job_id": 160953341535,
+      "attempt": 1,
+      "baseline": "28c04d03380b959567b39bcd2a2f0ab1d33027b9",
+      "tool_version": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+      "test_ids": [
+        "compact_server",
+        "unrolled_server",
+        "packet_agreement"
+      ],
+      "execution_status": "pass",
+      "artifact_sha256": "sha256:21113206327d1bb390b55fa99e011abae45a3f66123d0f9ef25724a1eb08f508",
+      "artifact_id": 17954295651,
+      "profile": "256",
+      "configuration_sha256": "fe6d7a9d5e0049664ae888697f1e2c111169598d3d27c5914fae3af71a3f7748",
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52054602001/job/160953341535",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+      "verdicts": [
+        "compact_server",
+        "unrolled_server",
+        "packet_agreement"
+      ],
+      "builds": {
+        "compact": {
+          "command": [
+            "gcc-14",
+            "-std=c11",
+            "-Istage/HKDS",
+            "-O2",
+            "-mno-avx",
+            "stage/HKDS/hkds_client.c",
+            "stage/HKDS/hkds_factory.c",
+            "stage/HKDS/hkds_queue.c",
+            "stage/HKDS/hkds_selftest.c",
+            "stage/HKDS/hkds_server.c",
+            "stage/HKDS/keccak.c",
+            "stage/HKDS/utils.c",
+            "Assurance/Tests/hkds_endpoint.c",
+            "-o",
+            "compact"
+          ],
+          "sha256": "2120a9280a727a7605aa9ec1db58976028acb2301ae88a20c112f2c5467142d9"
+        },
+        "unrolled": {
+          "command": [
+            "gcc-14",
+            "-std=c11",
+            "-Istage/HKDS",
+            "-O3",
+            "-mno-avx",
+            "-DHKDS_KECCAK_UNROLLED_PERMUTATION",
+            "stage/HKDS/hkds_client.c",
+            "stage/HKDS/hkds_factory.c",
+            "stage/HKDS/hkds_queue.c",
+            "stage/HKDS/hkds_selftest.c",
+            "stage/HKDS/hkds_server.c",
+            "stage/HKDS/keccak.c",
+            "stage/HKDS/utils.c",
+            "Assurance/Tests/hkds_endpoint.c",
+            "-o",
+            "unrolled"
+          ],
+          "sha256": "78f4302d8d18f3bb6afc2ede680c6977211f3b205f6840f8f0c27eb91b833e37"
+        }
+      },
+      "packet_agreement": {
+        "compact_server": {
+          "token": "8ee1cb32d2e5f23f97264596a37283312fdd39eba325269ff3f8141ac066628f",
+          "request": "d54cd220a043bd2851b41737a32ae34cbb56393ee2d3db0859872731a18967ab"
+        },
+        "unrolled_server": {
+          "token": "8ee1cb32d2e5f23f97264596a37283312fdd39eba325269ff3f8141ac066628f",
+          "request": "d54cd220a043bd2851b41737a32ae34cbb56393ee2d3db0859872731a18967ab"
+        },
+        "passed": true
+      },
+      "role_log": [
+        "compact PASS endpoint issue",
+        "unrolled PASS endpoint send",
+        "compact PASS endpoint receive",
+        "unrolled PASS endpoint issue",
+        "compact PASS endpoint send",
+        "unrolled PASS endpoint receive"
+      ]
+    },
+    {
+      "job_id": "endpoints-512",
+      "actual_job_id": 160953341863,
+      "attempt": 1,
+      "baseline": "28c04d03380b959567b39bcd2a2f0ab1d33027b9",
+      "tool_version": "gcc-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+      "test_ids": [
+        "compact_server",
+        "unrolled_server",
+        "packet_agreement"
+      ],
+      "execution_status": "pass",
+      "artifact_sha256": "sha256:be26952071bee10728149ded7c3d835b202626212c14e03e1449f8c5445992e6",
+      "artifact_id": 17953647946,
+      "profile": "512",
+      "configuration_sha256": "6309b192881c5c461cb49e0f7e291b2d540db3c566b3666c8fd6dc8f415c5824",
+      "job_url": "https://github.com/QRCS-CORP/HKDS/actions/runs/52054602001/job/160953341863",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+      "verdicts": [
+        "compact_server",
+        "unrolled_server",
+        "packet_agreement"
+      ],
+      "builds": {
+        "compact": {
+          "command": [
+            "gcc-14",
+            "-std=c11",
+            "-Istage/HKDS",
+            "-O2",
+            "-mno-avx",
+            "stage/HKDS/hkds_client.c",
+            "stage/HKDS/hkds_factory.c",
+            "stage/HKDS/hkds_queue.c",
+            "stage/HKDS/hkds_selftest.c",
+            "stage/HKDS/hkds_server.c",
+            "stage/HKDS/keccak.c",
+            "stage/HKDS/utils.c",
+            "Assurance/Tests/hkds_endpoint.c",
+            "-o",
+            "compact"
+          ],
+          "sha256": "c06ecec233097e142c7afa9345e6b24c7afb817d4c6e3988288bf5948c1a7bd3"
+        },
+        "unrolled": {
+          "command": [
+            "gcc-14",
+            "-std=c11",
+            "-Istage/HKDS",
+            "-O3",
+            "-mno-avx",
+            "-DHKDS_KECCAK_UNROLLED_PERMUTATION",
+            "stage/HKDS/hkds_client.c",
+            "stage/HKDS/hkds_factory.c",
+            "stage/HKDS/hkds_queue.c",
+            "stage/HKDS/hkds_selftest.c",
+            "stage/HKDS/hkds_server.c",
+            "stage/HKDS/keccak.c",
+            "stage/HKDS/utils.c",
+            "Assurance/Tests/hkds_endpoint.c",
+            "-o",
+            "unrolled"
+          ],
+          "sha256": "eac2211695e4f01e3c5cbbf03c5c4dbf991419a6f169cdd58ca9c9642a30fd5d"
+        }
+      },
+      "packet_agreement": {
+        "compact_server": {
+          "token": "69a51ad91f1ca8a6a3ccbc5d2a75f13283e6e6f3810fa6c1cb29e1dfca8fc923",
+          "request": "662ed6dfec1fb1ebfdb36654dd487cdd68b3532ee8b9e15c27a089062b92d34b"
+        },
+        "unrolled_server": {
+          "token": "69a51ad91f1ca8a6a3ccbc5d2a75f13283e6e6f3810fa6c1cb29e1dfca8fc923",
+          "request": "662ed6dfec1fb1ebfdb36654dd487cdd68b3532ee8b9e15c27a089062b92d34b"
+        },
+        "passed": true
+      },
+      "role_log": [
+        "compact PASS endpoint issue",
+        "unrolled PASS endpoint send",
+        "compact PASS endpoint receive",
+        "unrolled PASS endpoint issue",
+        "compact PASS endpoint send",
+        "unrolled PASS endpoint receive"
+      ]
+    }
+  ]
+}
