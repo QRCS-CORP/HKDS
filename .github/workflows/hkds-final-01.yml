@@ -1,0 +1,92 @@
+name: HKDS final public qualification
+on:
+  push:
+    branches: [hkds-final-01]
+    paths: ['.github/hkds-final/RELEASE']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: github.repository == 'QRCS-CORP/HKDS' && !github.event.repository.private && !github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: [openmp-token, queue-status]
+    env:
+      CASE: ${{ matrix.scope }}
+      DIR: .github/hkds-final
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Validate frozen inputs
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          test "$(git diff --name-only HEAD^ HEAD)" = "$DIR/RELEASE"
+          test "$(cat "$DIR/RELEASE")" = "$(sha256sum "$DIR/manifest.json" | cut -d' ' -f1)"
+          test "$(git rev-parse HEAD:Source/HKDS)" = 31e54d2579c04d481e1929a347c6e9ca9c4500f5
+          python3 - <<'PY'
+          import json, hashlib, pathlib
+          for p, digest in json.load(open('.github/hkds-final/manifest.json'))['inputs'].items():
+              if hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() != digest:
+                  raise SystemExit(p)
+          PY
+          cp "$DIR/manifest.json" evidence/
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$CASE" "$ImageVersion" >evidence/identity
+          uname -a >>evidence/identity
+      - name: OpenMP token ownership
+        if: matrix.scope == 'openmp-token'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-18 libomp-18-dev libclang-rt-18-dev
+          export OMP_TOOL_LIBRARIES=/usr/lib/llvm-18/lib/libarcher.so
+          test -s "$OMP_TOOL_LIBRARIES"
+          export OMP_TOOL=enabled OMP_TOOL_VERBOSE_INIT=stderr OMP_DYNAMIC=FALSE OMP_NUM_THREADS=4
+          export TSAN_OPTIONS=halt_on_error=1:exitcode=66
+          clang-18 --version >evidence/compiler
+          dpkg-query -W 'libomp*' 'libclang-rt*' >>evidence/compiler
+          cp "$DIR/isolation.c" evidence/
+          clang-18 -O1 -g -fopenmp -fsanitize=thread -std=gnu11 -I Source/HKDS evidence/isolation.c Source/HKDS/{hkds_server,keccak,utils}.c -o evidence/fixture 2>&1 | tee evidence/build
+          ldd evidence/fixture >evidence/link
+          grep libomp evidence/link
+          sha256sum "$OMP_TOOL_LIBRARIES" >evidence/archer
+          timeout 120 evidence/fixture 2>&1 | tee evidence/output
+          grep -F 'libarcher.so' evidence/output
+          grep -i 'tool was started' evidence/output
+          test "$(grep -Fxc 'PASS device isolation | 128 token comparisons | 4 workers' evidence/output)" = 1
+          if grep -E 'FAIL|WARNING: ThreadSanitizer|FATAL:' evidence/output; then exit 1; fi
+      - name: Queue metadata proof
+        if: matrix.scope == 'queue-status'
+        run: |
+          set -euo pipefail
+          bash "$DIR/prepare.sh"
+          curl --retry 3 -fsSL https://github.com/diffblue/cbmc/releases/download/cbmc-6.6.0/ubuntu-24.04-cbmc-6.6.0-Linux.deb -o cbmc.deb
+          echo '8add27e726425984852b1de8ef44c7624e19e6b736a65ee2b8113da27c55a204  cbmc.deb' | sha256sum -c -
+          sudo apt-get update -qq
+          sudo apt-get install -y ./cbmc.deb
+          cbmc --version >evidence/compiler
+          gcc --version >>evidence/compiler
+          timeout 120 cbmc evidence/queue.c --trace --unwind 1 --unwinding-assertions 2>&1 | tee evidence/proof
+          grep -Fx 'VERIFICATION SUCCESSFUL' evidence/proof
+          test "$(grep -Ec '\[main\.assertion\.[0-9]+\].*SUCCESS' evidence/proof)" = 5
+          if grep -E 'UNKNOWN|FAILURE|VERIFICATION FAILED' evidence/proof; then exit 1; fi
+      - name: Hash evidence
+        if: always()
+        run: |
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: final-${{ matrix.scope }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
