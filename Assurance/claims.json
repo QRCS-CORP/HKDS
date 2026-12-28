@@ -309,6 +309,15 @@
           "line_delta": 12
         }
       }
+    },
+    {
+      "id": "HKDS-OMP-01",
+      "status": "unresolved",
+      "scope": "ThreadSanitizer reported a conflict between pthread_mutex_init and pthread_mutex_lock in libomp.so.5 after Archer loaded. The process stopped with exit code 66 before the token comparison verdict. The trace contains no HKDS source frame. Attribution remains unresolved.",
+      "verification_run": 52198651532,
+      "job_id": 161415063676,
+      "evidence": "Results/52198651532.json",
+      "credit": "No additional concurrency or device isolation credit. Earlier results retain their original scope."
     }
   ],
   "original_review_totals": {
@@ -548,7 +557,7 @@
     {
       "id": "THREAD",
       "status": "open",
-      "scope": "Partial. Two concurrent callers each verified 128 batches of independent state. GCC TSan covered x8 initialization. The x64 OpenMP job checked team size and state mapping with two threads per team. It did not instrument OpenMP itself or cover every parallel path."
+      "scope": "Partial. Two concurrent callers each verified 128 batches of independent state. GCC TSan covered x8 initialization. The x64 OpenMP job checked team size and state mapping with two threads per team. It did not instrument OpenMP itself or cover every parallel path. ThreadSanitizer reported a conflict between pthread_mutex_init and pthread_mutex_lock in libomp.so.5 after Archer loaded. The process stopped with exit code 66 before the token comparison verdict. The trace contains no HKDS source frame. Attribution remains unresolved."
     },
     {
       "id": "CORPUS",
@@ -558,7 +567,7 @@
     {
       "id": "FUNCTIONAL",
       "status": "open",
-      "scope": "Partial. The AVX-only GCC writer and Clang reader agreed on 4,608 headers spanning six tags, three profile identifiers and all sequence bytes. The AVX compiler setting does not establish instruction use or a full authenticated exchange. AT-02, 04, 05, 06, 07 and 13 retain framing, ordering, replay, mismatch, session and restart conditions."
+      "scope": "Partial. The AVX-only GCC writer and Clang reader agreed on 4,608 headers spanning six tags, three profile identifiers and all sequence bytes. The AVX compiler setting does not establish instruction use or a full authenticated exchange. AT-02, 04, 05, 06, 07 and 13 retain framing, ordering, replay, mismatch, session and restart conditions. The OpenMP job returned no device isolation verdict for AT-07."
     },
     {
       "id": "COVERAGE",
@@ -568,7 +577,7 @@
     {
       "id": "BOUNDED",
       "status": "open",
-      "scope": "Partial. CBMC 6.6.0 confirmed all four field identities using the source slice and all 76 checks passed. Six tags, three profile codes and two independent bytes span 1,179,648 header combinations. This loop-free proof does not concern payloads, state transitions or ownership. Wider bounds and state obligations remain."
+      "scope": "Partial. CBMC 6.6.0 confirmed all four field identities using the source slice and all 76 checks passed. Six tags, three profile codes and two independent bytes span 1,179,648 header combinations. This loop-free proof does not concern payloads, state transitions or ownership. Wider bounds and state obligations remain. CBMC verified count, empty and full responses and preservation of count and depth across 2,144 valid pairs. The model covers read-only metadata for depths 1 through 64 and counts from zero through depth. Queue mutation, storage and ownership remain outside this proof."
     },
     {
       "id": "TIMING",
@@ -626,5 +635,15 @@
     "SR-12": "No product timing or compiled-code conclusion follows from the synthetic controls.",
     "SR-13": "Fixed-size header operations are loop-free. Queue capacity and transport limits require separate accounting.",
     "SR-15": "All 16 production identities match. Preserve resolved PREL notices. Broader coding conformity remains unaccepted."
+  },
+  "final_assessment": {
+    "stage": "HKDS-FINAL-03",
+    "status": "closed_scoped",
+    "full_acceptance": "blocked",
+    "evidence": "Results/52198651532.json",
+    "accepted_job": 161415063466,
+    "open_diagnostic": "HKDS-OMP-01",
+    "property_changes": [],
+    "private_execution": "deferred"
   }
 }

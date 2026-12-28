@@ -14,20 +14,24 @@
     "closure_date": "2026-12-27"
   },
   "totals": {
-    "runs": 16,
-    "jobs": 49,
-    "passed": 49,
+    "runs": 17,
+    "jobs": 50,
+    "passed": 50,
     "distinct_check_ids": 39,
     "check_executions": 277,
     "additional_internal_self_checks": 21,
     "additional_tool_controls": 2,
     "check_count_scope": "The 39 named checks and 277 executions cover the first 14 runs. Subsequent results use their own units.",
     "separate_synthetic_jobs": 4,
-    "all_hosted_runs": 17,
-    "verified_archive_count": 54,
+    "all_hosted_runs": 18,
+    "verified_archive_count": 56,
     "superseded_attempts": 1,
     "header_records": 4608,
-    "header_identity_assertions": 4
+    "header_identity_assertions": 4,
+    "unresolved_failed_jobs": 1,
+    "queue_checks": 26,
+    "queue_main_assertions": 5,
+    "job_count_scope": "The jobs field counts successful product qualifications only. Archive history also includes four synthetic controls, one superseded attempt and one unresolved failure."
   },
   "runs": [
     {
@@ -144,6 +148,16 @@
       "checks": null,
       "extract": "Results/52170623745.json",
       "unit": "Distinct job outcomes outside named execution totals"
+    },
+    {
+      "name": "Queue metadata and OpenMP token ownership",
+      "run": 52198651532,
+      "jobs": 1,
+      "checks": null,
+      "extract": "Results/52198651532.json",
+      "unit": "One accepted queue proof. The OpenMP job failed and receives no credit.",
+      "run_conclusion": "failure",
+      "failed_jobs": 1
     }
   ],
   "claims": "claims.json",
@@ -168,7 +182,8 @@
     "scope": "Consolidated public functional evidence and HKDS tool control decisions.",
     "notice_commit": "fa9e0672448dccfce415e3b4a427aa329ec403c3",
     "production_tree": "31e54d2579c04d481e1929a347c6e9ca9c4500f5",
-    "supplemental_run": 52146908483
+    "supplemental_run": 52146908483,
+    "final_extract": "Results/52198651532.json"
   },
   "functional_series_totals": {
     "runs": 14,
@@ -201,7 +216,12 @@
       "BINARY",
       "FORMAL"
     ],
-    "verified_artifact_archives": 54
+    "verified_artifact_archives": 56,
+    "stage": "HKDS-FINAL-03",
+    "final_run": 52198651532,
+    "outstanding_diagnostics": [
+      "HKDS-OMP-01"
+    ]
   },
   "tool_controls": {
     "run": 52167139929,

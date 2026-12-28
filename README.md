@@ -141,7 +141,7 @@ The `HKDSTest` project provides comprehensive validation across seven test categ
 
 ## Assurance
 
-QRCS closed the public HKDS campaign with **scoped functional acceptance** under QRCS-PSAAS-1.1. The [assurance package](Assurance/README.md) records 49 successful qualification jobs covering transaction processing, interoperability, state management and selected header properties. It identifies the tested platforms, retained evidence and limits of each conclusion.
+QRCS closed the public HKDS campaign with **scoped functional acceptance** under QRCS-PSAAS-1.1. The [assurance package](Assurance/README.md) records 50 successful qualification jobs covering transaction processing, interoperability, state management and bounded verification of header and queue operations. The [final run record](Assurance/Results/52198651532.json) includes an unresolved OpenMP runtime diagnostic.
 
 ---
 
