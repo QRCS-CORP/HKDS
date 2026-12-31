@@ -31,7 +31,9 @@
     "unresolved_failed_jobs": 1,
     "queue_checks": 26,
     "queue_main_assertions": 5,
-    "job_count_scope": "The jobs field counts successful product qualifications only. Archive history also includes four synthetic controls, one superseded attempt and one unresolved failure."
+    "job_count_scope": "The 50 successful jobs include 49 with HKDS observations and one calibration-only job. Separate synthetic jobs, the superseded fixture and the unresolved OpenMP job are excluded.",
+    "jobs_with_product_observations": 49,
+    "calibration_only_jobs": 1
   },
   "runs": [
     {
@@ -131,7 +133,9 @@
       "jobs": 4,
       "checks": 5,
       "controls": 2,
-      "extract": "Results/52146908483.json"
+      "extract": "Results/52146908483.json",
+      "calibration_only_job": 161248584253,
+      "control_in_product_job": 161248584128
     },
     {
       "name": "Independent callers and AVX header exchange",
@@ -139,7 +143,11 @@
       "jobs": 2,
       "checks": null,
       "extract": "Results/52170512488.json",
-      "unit": "Distinct job outcomes outside named execution totals"
+      "unit": "Distinct job outcomes outside named execution totals",
+      "run_conclusion": "failure",
+      "failed_jobs": 1,
+      "superseded_job": 161324324742,
+      "superseded_by": 161324689208
     },
     {
       "name": "Bounded header identity",
@@ -157,7 +165,10 @@
       "extract": "Results/52198651532.json",
       "unit": "One accepted queue proof. The OpenMP job failed and receives no credit.",
       "run_conclusion": "failure",
-      "failed_jobs": 1
+      "failed_jobs": 1,
+      "diagnostic": "HKDS-OMP-01",
+      "comparison_verdict": null,
+      "credited_token_comparisons": 0
     }
   ],
   "claims": "claims.json",
@@ -228,5 +239,73 @@
     "jobs": 4,
     "extract": "Results/52167139929.json",
     "scope": "Synthetic controls only"
+  },
+  "archive_verification": {
+    "date": "2026-12-30",
+    "basis": "QRCS Assurance Project Template with QRCS-PSAAS-1.1",
+    "reviewed_revision": "ad6fac98e06da5fee8167340e68dfce886f76b48",
+    "method": "Matched ZIP bytes to artifact_sha256 and GitHub size by artifact_id and run. Verified archive integrity and all internal SHA256SUMS entries. Original job verdicts and property decisions retained.",
+    "verified_archives": 56,
+    "total_bytes": 2348479,
+    "internal_manifests": 14,
+    "verified_manifest_entries": 125,
+    "bytes_by_artifact_id": {
+      "17888329930": 9475,
+      "17888913413": 9311,
+      "17889084255": 9312,
+      "17889202282": 9312,
+      "17890025427": 7902,
+      "17890378984": 9664,
+      "17891574495": 45057,
+      "17892587903": 45175,
+      "17892831736": 7485,
+      "17892870655": 7483,
+      "17893016016": 45353,
+      "17893044829": 57433,
+      "17893079640": 42504,
+      "17893080422": 7484,
+      "17893303682": 42496,
+      "17893579904": 66815,
+      "17894580174": 42509,
+      "17934953693": 45028,
+      "17935013164": 51936,
+      "17935822932": 44892,
+      "17936191289": 60716,
+      "17936340287": 45156,
+      "17936415416": 42802,
+      "17936899710": 57330,
+      "17936979597": 44396,
+      "17937578946": 66733,
+      "17937623432": 44459,
+      "17937717944": 44425,
+      "17937781967": 57331,
+      "17938340036": 66629,
+      "17942139745": 7372,
+      "17942159619": 53549,
+      "17942241971": 62126,
+      "17942671383": 7373,
+      "17942811055": 43432,
+      "17942811070": 7965,
+      "17952899344": 43584,
+      "17953434497": 43565,
+      "17953647946": 6817,
+      "17953656962": 43577,
+      "17953726877": 6817,
+      "17954295651": 6821,
+      "17990214255": 3020,
+      "17990569965": 3254,
+      "17990912222": 3490,
+      "17991190503": 3983,
+      "17999071322": 15134,
+      "17999215866": 32441,
+      "17999245901": 117515,
+      "17999310267": 9773,
+      "17999652673": 12104,
+      "17999827565": 12152,
+      "17999864061": 12130,
+      "18000382488": 31177,
+      "18009654807": 11154,
+      "18012140463": 611551
+    }
   }
 }

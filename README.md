@@ -1,265 +1,79 @@
-# HKDS: Hierarchical Key Derivation System
+# HKDS · Hierarchical Key Derivation System
 
-[![Build Status](https://github.com/QRCS-CORP/HKDS/actions/workflows/build.yml/badge.svg)](https://github.com/QRCS-CORP/HKDS/actions/workflows/build.yml)
-[![CodeQL](https://github.com/QRCS-CORP/HKDS/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/QRCS-CORP/HKDS/actions/workflows/codeql-analysis.yml)
-[![CodeFactor](https://www.codefactor.io/repository/github/qrcs-corp/hkds/badge)](https://www.codefactor.io/repository/github/qrcs-corp/hkds)
-[![Platforms](https://img.shields.io/badge/platforms-Linux%20|%20macOS%20|%20Windows-blue)](#)
-[![Language](https://img.shields.io/static/v1?label=Language&message=C%2023&color=blue)](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n3220.pdf)
-[![Security Standard](https://img.shields.io/static/v1?label=Security%20Standard&message=PCI%20DSS&color=blue)](https://listings.pcisecuritystandards.org/pci_security/)
-[![Target Industry](https://img.shields.io/static/v1?label=Target%20Industry&message=Financial&color=brightgreen)](#)
-[![Security Policy](https://img.shields.io/badge/security-policy-blue.svg)](https://github.com/QRCS-CORP/HKDS/security/policy)
-[![License](https://img.shields.io/badge/License-QRCS%20License-blue.svg)](https://github.com/QRCS-CORP/HKDS/blob/main/License.txt)
-[![Docs](https://img.shields.io/badge/docs-online-brightgreen)](https://qrcs-corp.github.io/HKDS/)
-[![Release](https://img.shields.io/github/v/release/QRCS-CORP/HKDS)](https://github.com/QRCS-CORP/HKDS/releases/tag/2025-05-27)
-[![Last Commit](https://img.shields.io/github/last-commit/QRCS-CORP/HKDS.svg)](https://github.com/QRCS-CORP/HKDS/releases)
+HKDS is a C library for point-of-sale terminals and transaction servers. A terminal obtains an authenticated token and derives a batch of transaction keys locally. The server reconstructs the keys for each request from its master key material and the key serial number. It does not need a copy of the terminal’s key cache.
 
-> [!IMPORTANT]
-> **Protocol Demonstration — HKDS Enterprise Available**
->
-> This repository contains the HKDS protocol library and test suite for **key derivation, token exchange, and protocol evaluation only**.
->
-> The commercial **HKDS Enterprise** adds managed terminal provisioning, protected root-key storage, domain and key-generation management, persistent replay protection, device lifecycle controls, graphical administration, integrity-checked audit, high-availability coordination, payment-processor and ISO 8583 integration, and staged DUKPT migration tooling.
->
-> **[Explore HKDS Enterprise and request an evaluation](https://qrcscorp.ca/technology/hkds.html).**
+**The native transaction checks passed on Linux, Windows x64 and macOS ARM64.** Linux covered all three HKDS profiles. Windows and macOS covered SHAKE-256. QRCS closed the public campaign with **scoped functional acceptance on 27 December 2026**.
 
-**A stateless hierarchical key derivation and token exchange protocol for high-security point-of-sale and transactional systems, built on NIST-standardised post-quantum primitives (SHA-3/SHAKE/KMAC).**
-
----
-
-## Table of Contents
-
-- [Overview](#overview)
-- [Protocol Design](#protocol-design)
-- [Key Derivation Chain](#key-derivation-chain)
-- [Test Suite](#test-suite)
-- [Assurance](#assurance)
-- [Project Structure](#project-structure)
-- [Building](#building)
-  - [Prerequisites](#prerequisites)
-  - [Windows (MSVC)](#windows-msvc)
-  - [macOS / Ubuntu (Eclipse)](#macos--ubuntu-eclipse)
-  - [Compiler Flag Reference](#compiler-flag-reference)
-- [Documentation](#documentation)
-- [License](#license)
-
----
-
-## Overview
-
-HKDS is a **Hierarchical Key Derivation System** that provides secure key management and token exchange between constrained client devices (e.g., POS terminals) and a centralised transaction processing server. The protocol is designed for environments where devices operate with limited connectivity, where each transaction must use a unique key, and where compromise of any single device must not expose the wider device fleet.
-
-HKDS is built exclusively on primitives standardised by NIST:
-
-| Primitive | Role |
-|-----------|------|
-| **SHAKE-128 / SHAKE-256 / SHAKE-512** | Pseudorandom function (PRF) for key stream generation |
-| **KMAC-128 / KMAC-256 / KMAC-512** | Message authentication (NIST SP 800-185) |
-| **SHA-3** | Supporting hash operations |
-
-The SHAKE variant is selected at compile time, scaling security levels across the entire key hierarchy from root material through to transaction keys.
-
----
-
-## Protocol Design
-
-HKDS uses a **stateless server architecture** inspired by DUKPT. The server re-derives any transaction key on demand from the received Key Serial Number (KSN) and the master key set — no per-device state is stored server-side. This makes the protocol suitable for load-balanced and redundant server deployments.
-
-### Core Components
-
-| Component | Description |
-|-----------|-------------|
-| **Master Key Set (MDK)** | Held by the server only. Contains the Base Derivation Key (BDK), Secret Token Key (STK), and a Key Identity (KID). |
-| **Key Serial Number (KSN)** | 16-byte identifier per client: Device Identity (DID, 12 bytes) \|\| transaction counter (4 bytes, big-endian). Transmitted with every message. |
-| **Embedded Device Key (EDK)** | `SHAKE(DID ‖ BDK)` — device-unique, provisioned into the client. Never changes for the device lifetime. |
-| **Epoch Token (tok)** | `SHAKE(CTOK ‖ STK)` — server-derived, device- and epoch-unique. Delivered encrypted to the client each epoch. |
-| **Transaction Key Cache (TKC)** | `SHAKE(tok ‖ EDK)` — generates a batch of unique transaction keys. Each key is used once then erased. |
-
-### Transaction Key Uniqueness
-
-Every transaction key is uniquely determined by the combination of:
-- **Device identity** (DID embedded in EDK and the epoch customisation string)
-- **Epoch index** (`counter / CACHE_SIZE`) — changes the epoch token `tok`, producing a completely independent key cache
-- **Cache slot** (`counter % CACHE_SIZE`) — selects a non-overlapping slice of the epoch keystream
-
-The 32-bit KSN counter is the nonce of the system and is the sole authoritative source of per-message uniqueness. The server always reads the current counter directly from the KSN supplied with each received packet.
-
-### Token Exchange
-
-The server delivers each epoch token encrypted and authenticated:
-```
-CTOK  = BE32(counter / CACHE_SIZE) ‖ algorithm_name ‖ DID
-tok   = SHAKE(CTOK ‖ STK)
-ks    = SHAKE(CTOK ‖ EDK)
-etok  = ks XOR tok
-mac   = KMAC(key=EDK, msg=etok, custom=KSN‖mac_name)
-send  = etok ‖ mac
-```
-
-The client verifies the KMAC tag using its EDK before decrypting the token. A token exchange is required once per epoch (every `CACHE_SIZE` messages).
-
----
-
-## Key Derivation Chain
-```
-BDK ──────────────────────────────────────────────────────► (server only)
- │
- └─ SHAKE(DID ‖ BDK) ──────────────────────────────────► EDK  (on device)
-                                                            │
-STK ──────────────────────────────────────────────────────►│
- │                                                          │
- └─ SHAKE(CTOK ‖ STK) ────────────────────────────────► tok  (delivered encrypted)
-                                                            │
-                                        SHAKE(tok ‖ EDK) ──┘
-                                                │
-                          ┌─────────────────────┴──────────────────────┐
-                         TK[0]   TK[1]   TK[2]  ...  TK[CACHE_SIZE-1]
-                       (each slot used once and erased)
-```
-
-**Security properties of the chain:**
-- Compromise of EDK alone is insufficient to compute any TK (STK is also required, held only server-side).
-- Compromise of tok exposes only the current epoch's key cache; other epochs are unaffected.
-- Past cache slots cannot be recovered — each slot is securely erased immediately after use.
-
----
-
-## Test Suite
-
-The `HKDSTest` project provides comprehensive validation across seven test categories:
-
-| Test Category | Purpose |
-|---------------|---------|
-| **Cycle Tests** | Full server ↔ client protocol round-trips, including token exchange and message encrypt/decrypt |
-| **Known-Answer Tests (KAT)** | Output verification against pre-computed reference vectors for all key derivation and encryption operations |
-| **Authenticated Encryption Tests (KATAE)** | Verification of ciphertext and KMAC tag correctness for the authenticated message path |
-| **Monte Carlo Tests** | Repeated cycle execution to verify consistency and detect non-determinism |
-| **Stress Tests** | Sustained full-protocol execution to assess stability under load |
-| **SIMD / Parallel Tests** | Equivalence checks between vectorised (x8, x64) and scalar implementations |
-| **Benchmark Tests** | Timing measurements for cryptographic primitives and complete protocol operations |
-
----
+[Assurance assessment](Assurance/README.md) · [Protocol specification](docs/pdf/hkds_specification.pdf) · [API reference](https://qrcs-corp.github.io/HKDS/) · [Build the library](#build-the-library) · [License](License.txt)
 
 ## Assurance
 
-QRCS closed the public HKDS campaign with **scoped functional acceptance** under QRCS-PSAAS-1.1. The [assurance package](Assurance/README.md) records 50 successful qualification jobs covering transaction processing, interoperability, state management and bounded verification of header and queue operations. The [final run record](Assurance/Results/52198651532.json) includes an unresolved OpenMP runtime diagnostic.
+| What the campaign demonstrated | Retained result |
+| --- | --- |
+| Transaction processing | [Native checks](Assurance/Results/51890585041.json) covered known answers, authenticated encryption, message recovery and scalar and vector agreement. |
+| Device state | [Lifecycle checks](Assurance/Results/52014128637.json) covered cache renewal, the last usable counter and refusal to reuse an exhausted counter. |
+| Endpoint compatibility | [Compact and unrolled builds](Assurance/Results/52054602001.json) each served as the server and the client for every profile. The peers agreed on token and request bytes using the same implementation. |
+| Bounded verification | CBMC verified [four header field identities](Assurance/Results/52170623745.json) across 1,179,648 combinations and [queue status predicates](Assurance/Results/52198651532.json) across 2,144 valid count and depth pairs. |
 
----
+The [campaign index](Assurance/index.json) accounts for 50 successful jobs across 17 runs. Of these, 49 produced HKDS results and one calibrated the coverage tool. A separate [OpenMP token check](Assurance/README.md#openmp-token-ownership) stopped in the runtime before a verdict. The [property register](Assurance/claims.json) records the scope of each conclusion.
 
-## Project Structure
-```
-HKDS/
-├── hkds_client.h / .c      Client-side key management, encryption, and token handling
-├── hkds_server.h / .c      Server-side key derivation, token generation, and decryption
-├── hkds_config.h           Protocol parameters, key sizes, and compile-time mode selection
-├── hkds_queue.h / .c       Message queuing for asynchronous batch operations
-├── hkds_benchmark.h / .c   Performance benchmarking for primitives and protocol operations
-├── hkds_test.h / .c        Functional correctness and performance test suite
-└── keccak.h / .c           SHAKE / KMAC / SHA-3 primitive implementations
-```
+## How a transaction works
 
----
+1. **Provision the terminal.** The server derives an embedded device key from the base derivation key and the 12-byte device identity. The provisioning system installs the device key and identity on the terminal. Server root keys stay with the server.
+2. **Obtain a token.** The 16-byte key serial number (KSN) combines the device identity with a four-byte big-endian key counter. The server uses the device and counter epoch to generate a token, then protects it for that terminal.
+3. **Prepare the cache.** The terminal verifies the token’s authentication tag before recovering the token. It derives the transaction-key cache from the token and embedded device key.
+4. **Protect the message.** The terminal supplies the starting KSN with the request. It clears each used cache entry and advances the counter until the last representable key. At that point it marks the counter exhausted. The server uses the KSN to derive the corresponding keys and process the request.
 
-## Building
+| [Client operation](Source/HKDS/hkds_client.h) | Cache entries per successful call | Output for a 16-byte message |
+| --- | ---: | --- |
+| `hkds_client_encrypt_message` | 1 | 16-byte ciphertext |
+| `hkds_client_encrypt_authenticate_message` | 2 | 16-byte ciphertext and 16-byte KMAC tag |
 
-### Prerequisites
+The authenticated operation requires two entries in the same cache. Tokens renew at cache boundaries. The counter measures keys consumed, so the number of messages per token depends on the operation.
 
-| Tool | Minimum Version |
-|------|----------------|
-| CMake | 3.15 |
-| Visual Studio (Windows) | 2022 |
-| Clang (macOS) | Via Xcode or Homebrew |
-| GCC or Clang (Ubuntu) | Current stable |
+**Application responsibilities.** Protect provisioning and key storage, preserve counter and exhaustion state across restarts, and frame each request with its KSN. Use authenticated operation when message integrity is required. The receiving application must retain per-device acceptance state across restarts and reject reused KSNs.
 
----
+## Implementation
 
-### Windows (MSVC)
+| Component | Purpose |
+| --- | --- |
+| [Client](Source/HKDS/hkds_client.h) and [server](Source/HKDS/hkds_server.h) | Device initialization, token exchange, key derivation and message processing |
+| [Packet factory](Source/HKDS/hkds_factory.h) and [queue](Source/HKDS/hkds_queue.h) | Packet representation and FIFO batch processing |
+| [Configuration](Source/HKDS/hkds_config.h) and [Keccak](Source/HKDS/keccak.h) | Profile selection, sizes and local SHAKE and KMAC operations |
+| [Native suite](Source/HKDSTest) and [assurance fixtures](Assurance/Tests) | Known answers, protocol cycles, stress, vector equivalence and targeted checks |
 
-1. Extract the repository so that the `HKDS` library folder and the `HKDSTest` folder are siblings at the same directory level.
-2. Open the `HKDSTest` Visual Studio solution.
-3. Verify that `HKDSTest` → **Project Properties → C/C++ → General → Additional Include Directories** points to the `HKDS` library folder (`$(SolutionDir)HKDS` by default).
-4. Verify that **HKDSTest → References** includes the HKDS library project.
-5. Set both the HKDS library and HKDSTest to the **same AVX instruction set** in:  
-   **Configuration Properties → C/C++ → All Options → Enable Enhanced Instruction Set**  
-   Do this for both **Debug** and **Release** configurations.
-6. Right-click the HKDS library and select **Build**.
-7. Right-click `HKDSTest`, select **Set as Startup Project**, then run.
+The default profile is `HKDS_SHAKE_256`. The other configurations are `HKDS_SHAKE_128` and `HKDS_SHAKE_512`. The 512 profile is an HKDS extension. Use the same profile on both endpoints.
 
-> HKDS supports AVX, AVX2, and AVX-512. Both projects must use the same instruction set family.
+## Build the library
 
----
+The [CMake project](CMakeLists.txt) specifies C11 and a minimum CMake version of 3.12. With CMake 3.13 or later and a C compiler, run these commands from the repository root.
 
-### macOS / Ubuntu (Eclipse)
-
-1. Locate the `Eclipse/Ubuntu` or `Eclipse/MacOS` subfolder in the repository.
-2. Copy the `.project`, `.cproject`, and `.settings` files from that subfolder directly into the folder containing the corresponding source files (do this for both the HKDS library and HKDSTest).
-3. In Eclipse, create a new **C/C++ → Empty Project** with the same name as each source folder (e.g., `HKDS`, `HKDSTest`). Eclipse will detect and load the copied project settings automatically.
-4. Repeat for the `HKDSTest` project, selecting the correct OS-specific files.
-
-> Default project files target AVX2 with AES-NI and RDRAND enabled. Select the Ubuntu or macOS files as appropriate — compiler settings differ between GCC and Clang.
-
----
-
-### Compiler Flag Reference
-
-#### AVX
-```
--msse2 -mavx -maes -mpclmul -mrdrnd -mbmi2
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target hkds
 ```
 
-| Flag | Purpose |
-|------|---------|
-| `-msse2` | SSE2 baseline (required for x86-64) |
-| `-mavx` | 256-bit floating-point and SIMD |
-| `-maes` | AES-NI (hardware AES round instructions) |
-| `-mpclmul` | PCLMUL carry-less multiply |
-| `-mrdrnd` | RDRAND hardware RNG |
-| `-mbmi2` | BMI2 bit-manipulation (PEXT/PDEP) |
+The static library goes under `build/lib`. Multi-configuration generators may add a configuration subdirectory. The native test program is a separate project.
 
-#### AVX2
-```
--msse2 -mavx -mavx2 -maes -mpclmul -mrdrnd -mbmi2
-```
+### Windows
 
-| Flag | Purpose |
-|------|---------|
-| `-msse2` | SSE2 baseline |
-| `-mavx` | AVX baseline |
-| `-mavx2` | 256-bit integer and FP SIMD |
-| `-maes` | AES-NI |
-| `-mpclmul` | PCLMUL (carry-less multiply for GHASH etc.) |
-| `-mrdrnd` | RDRAND hardware RNG |
-| `-mbmi2` | BMI2 bit-manipulation |
+Open [Source/HKDSTest.sln](Source/HKDSTest.sln) in Visual Studio 2022 with the C++ desktop tools. Select Release and x64. Match the instruction set for the library and test project to the host processor. Build the solution and select `HKDSTest` as the startup project for interactive use.
 
-#### AVX-512
-```
--msse2 -mavx -mavx2 -mavx512f -mavx512bw -mvaes -mpclmul -mrdrnd -mbmi2 -maes
-```
+### Linux and macOS
 
-| Flag | Purpose |
-|------|---------|
-| `-msse2` | SSE2 baseline |
-| `-mavx` | AVX baseline |
-| `-mavx2` | AVX2 baseline (explicit for safety) |
-| `-mavx512f` | 512-bit foundation instructions |
-| `-mavx512bw` | 512-bit byte/word integer instructions |
-| `-mvaes` | Vector AES in 512-bit registers |
-| `-mpclmul` | PCLMUL carry-less multiply |
-| `-mrdrnd` | RDRAND hardware RNG |
-| `-mbmi2` | BMI2 bit-manipulation |
-| `-maes` | AES-NI 128-bit rounds |
+The [hosted build](.github/workflows/build.yml) uses Ninja. Add `-G Ninja` to the configure command to use it in a fresh build directory. Eclipse settings are available for [Ubuntu](Eclipse/Ubuntu) and [macOS](Eclipse/MacOS). Keep compiler and processor options consistent between the library and its caller.
 
----
+### Native suite
 
-## Documentation
+The [console program](Source/HKDSTest/hkds_main.c) starts with self-checks and offers separate prompts for operational tests and benchmarks. The [execution evidence](Assurance/README.md#execution-evidence) links the exact hosted configurations and retained results. Benchmark output measures performance separately from those results.
 
-| Document | Description |
-|----------|-------------|
-| [API Reference](https://qrcs-corp.github.io/HKDS/) | Full online help documentation |
-| [Summary](https://qrcs-corp.github.io/HKDS/pdf/hkds_summary.pdf) | High-level protocol overview |
-| [Protocol Specification](https://qrcs-corp.github.io/HKDS/pdf/hkds_specification.pdf) | Formal protocol description and message formats |
-| [Formal Analysis](https://qrcs-corp.github.io/HKDS/pdf/hkds_formal.pdf) | Cryptographic security proofs and formal model |
+## Documentation and commercial use
 
----
+- [Protocol summary](docs/pdf/hkds_summary.pdf) and [specification](docs/pdf/hkds_specification.pdf) describe the roles, data formats and key hierarchy.
+- [Formal analysis](docs/pdf/hkds_formal.pdf) gives the design assumptions and analytical results. The [acceptance boundary](Assurance/README.md#acceptance-boundary) explains how they apply to this implementation.
+- [HKDS Enterprise](https://qrcscorp.ca/technology/hkds.html) provides managed provisioning, persistent replay protection, key storage, administration, payment integration and DUKPT migration tools. Contact QRCS for a commercial evaluation.
+
+This repository supplies the protocol implementation and test suite for research and evaluation under the terms below.
 
 ## License
 
