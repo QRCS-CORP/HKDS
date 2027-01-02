@@ -307,5 +307,14 @@
       "18009654807": 11154,
       "18012140463": 611551
     }
+  },
+  "publication_revision": {
+    "date": "2027-01-01",
+    "standard": "QRCS-CLIPS-1.0",
+    "previous_commit": "4ad0ca59bca08e4e6faa9d84c97e51826f7b65eb",
+    "previous_inventory_sha256": "2ae08af1c0072a8c24618b897c8b5bae25f988bbe027facf582c153a9d1ef055",
+    "previous_inventory_url": "https://github.com/QRCS-CORP/HKDS/blob/4ad0ca59bca08e4e6faa9d84c97e51826f7b65eb/Assurance/SHA256SUMS",
+    "new_executions": 0,
+    "scope": "Editorial revision of the project and assurance guides. Original measurements, acceptance decisions and release restrictions remain in force."
   }
 }

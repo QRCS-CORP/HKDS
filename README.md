@@ -8,14 +8,20 @@ HKDS is a C library for point-of-sale terminals and transaction servers. A termi
 
 ## Assurance
 
-| What the campaign demonstrated | Retained result |
-| --- | --- |
-| Transaction processing | [Native checks](Assurance/Results/51890585041.json) covered known answers, authenticated encryption, message recovery and scalar and vector agreement. |
-| Device state | [Lifecycle checks](Assurance/Results/52014128637.json) covered cache renewal, the last usable counter and refusal to reuse an exhausted counter. |
-| Endpoint compatibility | [Compact and unrolled builds](Assurance/Results/52054602001.json) each served as the server and the client for every profile. The peers agreed on token and request bytes using the same implementation. |
-| Bounded verification | CBMC verified [four header field identities](Assurance/Results/52170623745.json) across 1,179,648 combinations and [queue status predicates](Assurance/Results/52198651532.json) across 2,144 valid count and depth pairs. |
+Can a terminal protect a payment, change keys when its cache runs out and stop safely at its final counter? QRCS tested each step with a terminal and server that started from matching provisioning data. The checks included incorrect inputs and boundary conditions as well as ordinary transactions.
 
-The [campaign index](Assurance/index.json) accounts for 50 successful jobs across 17 runs. Of these, 49 produced HKDS results and one calibrated the coverage tool. A separate [OpenMP token check](Assurance/README.md#openmp-token-ownership) stopped in the runtime before a verdict. The [property register](Assurance/claims.json) records the scope of each conclusion.
+| Test | What QRCS did and observed |
+|---|---|
+| [Transaction recovery](Assurance/Results/51890585041.json) | Compared output with known answers, then encrypted and recovered messages. The recorded results matched on Linux, Windows x64 and macOS ARM64 in the profiles listed above. |
+| [Invalid token and short key window](Assurance/Results/52054577132.json) | Changed the token tag. The terminal rejected the token, cleared the output and kept the cache empty. The server also rejected an authenticated request with only one key left in the cache. |
+| [Key renewal and exhaustion](Assurance/Results/52014128637.json) | Sent authenticated messages on either side of a cache change. Both arrived intact. In a separate check the terminal used its last key once, then refused another encryption even after a refill attempt. |
+| [Compatibility](Assurance/Results/52054602001.json) | Ran separately compiled compact and unrolled builds in opposite roles, then reversed the roles. Both assignments produced matching token and request digests in all three profiles. |
+
+**Results.** The [campaign](Assurance/README.md#execution-evidence) recorded 49 successful jobs with HKDS observations and one successful coverage calibration. The first 14 runs account for **277 executions of 39 distinct checks**. Separate [bounded checks](Assurance/README.md#additional-qualification-results) verified packet header fields and queue status within stated limits.
+
+**Conclusion.** QRCS accepted the tested transaction behavior. Combined line coverage reached 95.45%. Each of the three default GCC 14 builds reached 39.08% branch coverage, below the 90% target. A separate [OpenMP token job](Assurance/README.md#openmp-token-ownership) stopped before a comparison verdict. [Full qualification](Assurance/README.md#acceptance-boundary) remains open. Applications must still track accepted requests to reject replays.
+
+[Read the assessment](Assurance/README.md) · [Inspect the job records](Assurance/index.json) · [Review the property decisions](Assurance/claims.json)
 
 ## How a transaction works
 
